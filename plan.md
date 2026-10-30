@@ -4,23 +4,23 @@ What is still to do, most urgent first. [record.md](record.md) holds what has
 been done, decided and verified — read it first. When an item here is done,
 move its evidence into `record.md` and delete it from this file.
 
-Last updated: 2026-10-21, at `0.22.0` (not yet committed).
+Last updated: 2026-10-22, at `0.22.0` (committed and pushed, `97e0b86`).
+Commit messages are written in my own voice with no assistant co-author
+trailer.
 
-## 1. Release 0.22.0
+## 1. Finish 0.22.0 on the live GUI
 
-1. **Commit and push `0.22.0`.** Commit messages are written in my own voice
-   with no assistant co-author trailer. `.gitignore` is staged separately and
-   belongs in the same commit; `.ipynb_checkpoints/` does not.
-2. **Restart the server** (`./run PORT PASSWORD`) so the running GUI picks up
-   the new pages and the folder-picker fix.
-3. **Build the OGang org on the live GUI.** *Org → Make an org*, Data folder
+1. **Restart the server** (`./run PORT PASSWORD`). It was restarted on
+   2026-10-21 for the `state.unsaved` error, before the `smi` layout and
+   the beamline record were written, so it does not have them yet.
+2. **Build the OGang org on the live GUI.** *Org → Make an org*, Data folder
    `.../2026-3/pass-321639` (or its `experiments/OGang`), experiment *OGang*.
    Done when *Name* reads `OGang · 2026-3 · pass-321639`, the file is
    `<proposal>/Org/OGang.json`, and the summary shows 313 samples and 44 runs
    from about 3,089 frames. The development sandbox can read the proposal but
    not write `<proposal>/Org/`, so this step has to be done in the GUI. The
    empty `experiments/Org` folder made by hand can then be deleted.
-4. **Rebuild the SMI QYu org with the `smi` layout.** The org made on
+3. **Rebuild the SMI QYu org with the `smi` layout.** The org made on
    2026-10-21, `.../pass-321337/projects/QYu/Org/Results.json`, was read
    with `products`: 56 samples, one per sample *and angle*
    (`QYu_JL5_0.1000deg`), and no beamline record. After the restart,
@@ -30,14 +30,23 @@ Last updated: 2026-10-21, at `0.22.0` (not yet committed).
    the summary 8 samples and 336 frames, and *Beamline, acquisition and
    reduction* shows 7 angles, WAXS arcs 0, 20, 40, SAXS at 40, 3 spots at
    −1000, 0, +1000 µm and the three `configs/*.yaml`. `Results.json` can then
-   be deleted. The sandbox cannot write `projects/QYu/Org/`.
-5. **Update the CMS QYu org while it is measured.** *Open an org → QYu*, then *Link new
+   be deleted. The sandbox cannot write `projects/QYu/Org/`. The other
+   projects of `pass-321337` (HZheng, PGuo, `TSAXS384/Results/<group>`) are
+   read the same way, if orgs are wanted for them.
+4. **Update the CMS QYu org while it is measured.** *Open an org → QYu*, then *Link new
    frames and save*. Done when the "not in the file yet" notice is gone and
    reopening the org shows the new frames.
-6. **Check the wheel at `0.22.0`.** `python -m pip wheel . --no-deps` on a
+5. **Check the wheel at `0.22.0`.** `python -m pip wheel . --no-deps` on a
    machine with network access (offline, the build here produced
    `UNKNOWN-0.0.0`). Done when the wheel is `pyscattviz-0.22.0` and holds
-   `org/`, `products.py`, `components/org/` and pages 14–19.
+   `org/` (with `smi.py`), `products.py`, `components/org/` and pages 14–19,
+   and its `[org]` extra asks for PyYAML.
+6. **Untrack `.ipynb_checkpoints/`.** `417a658` committed
+   `.ipynb_checkpoints/README-checkpoint.md`. `git rm -r --cached
+   .ipynb_checkpoints` and add `.ipynb_checkpoints/` to `.gitignore`. The
+   sandbox's 0-byte mount points (`record.md`, *Repository state*) could go
+   in `.git/info/exclude`, which is never committed, so `git status` stops
+   listing them. Done when `git ls-files .ipynb_checkpoints` is empty.
 
 ## 2. Org pages
 

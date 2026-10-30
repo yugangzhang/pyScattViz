@@ -11,10 +11,16 @@ passwords, Duo codes, tokens, or private keys.
 - Branch: `main`
 - Current package version: `0.22.0`
 - The Windows launcher `start_windows.bat` was confirmed working by the user.
-- `0.22.0` was written on 2026-10-18 on top of `ef69663` (`0.21.0`) and was not
-  yet committed when this file was last updated; committing it is the first
-  step of `plan.md`. Confirm with `git status` and
+- `0.22.0` was written from 2026-10-18 on top of `ef69663` (`0.21.0`) and
+  committed and pushed on 2026-10-21 as `417a658`, `174aa93` and `97e0b86`
+  (`main` = `origin/main`). Confirm with `git status` and
   `git log -5 --oneline --decorate`.
+- The development sandbox leaves 0-byte files where it mounts things over the
+  repository (`.bashrc`, `.profile`, `.gitconfig`, `.mcp.json`, `.vscode`,
+  `.idea`, `.claude/settings.json` …). `417a658` swept 22 of them in with
+  `git add -A` and `174aa93` took them out again; they still show as `??`.
+  Stage files by name, never `git add -A`. `.ipynb_checkpoints/` is still
+  tracked (`plan.md`).
 - The handoff file was `recorde.md` until `0.22.0`; it is `record.md` now.
 
 ## User goal and verified access
@@ -180,10 +186,11 @@ folders hold only AgBH calibration frames, which the default filter hides.
     frames written since and keeps what the user added. pyDataOrg is the
     optional extra `[org]` — every Org page also works on a folder alone (a
     `Source` in `svorg_source`), and `store.create_org` says how to install
-    it. A folder is read by a *layout* (`org/layouts.py`): `cms`, the CMS
-    `<folder>/<detector>/{raw,analysis}` tree with names parsed in
-    `org/cms.py`, or `products`, any product folders with names read by a
-    regular expression. The product-folder rules moved out of
+    it. A folder is read by a *layout* (`org/layouts.py`), tried in turn:
+    `cms`, the CMS `<folder>/<detector>/{raw,analysis}` tree with names
+    parsed in `org/cms.py`; `smi`, an SMI project's `Results/` (decision 28);
+    or `products`, any product folders with names read by a regular
+    expression. The product-folder rules moved out of
     `components/scattering.py` into `products.py` so that reading a folder
     imports no Streamlit — `tests/test_org_store.py` checks that in a
     subprocess; `scattering.py` re-exports the names it always had.
@@ -209,6 +216,31 @@ folders hold only AgBH calibration frames, which the default filter hides.
     `state.unsaved()` the difference, `state.update_org()` rescans, links and
     saves. The *Known folders* menu moves the folder box only through its
     `on_change`; comparing the two on every rerun reverted any pasted path.
+28. An SMI project is read by the `smi` layout (`org/smi.py`), and its org
+    keeps how the data were measured, not only where they are. An SMI name
+    is `<group>_<sample>[_<ai>deg][_<idx>_<t>s]_x_y_z[_T..C][_E..V][_extra]
+    _expt<t>s_<E>eV_wa<arc>_sdd<mm>mm_id<scan>_<frame>_<SAXS2M|WAXS>`, as
+    `file_name` in SWAXS_user_scripts' `YZhang_SMI_Base` writes it; a WAXS
+    frame stitched over its arcs is `waxsSTITCH` and carries the first
+    arc's scan. The **group** is the first `_` field when there is more than
+    one before the conditions (`QYu`), the **sample** the rest, underscores
+    kept — the user's rule, so an angle is a condition of a sample, never a
+    sample of its own. A reduced frame is tied to its raw frames in
+    `<project>/user_data/<det>` on (group, sample, angle, index, x, y,
+    detector) — not z, which moves between the arcs of one spot. The record
+    lives under `project.extensions.pyscattviz.beamline` (`store.beamline`,
+    written by `store.describe` on every build and *Link new frames and
+    save*): identity (facility, beamline, cycle, proposal, project), each raw
+    folder's counts, scans, dates, energies, arcs, distances, exposures and
+    alignment frames, the strategy (geometry, angles, arcs per detector,
+    spots and their offsets, calibrants, backgrounds), every
+    `configs/*.yaml` as written, and `yz_logs/` where it exists. Calibrants
+    (`AgBH`, `AgBE`, `LaB6`, at the start of the sample name) are listed but
+    never decide the geometry. An SMI org is offered at
+    `<proposal>/projects/<project>/Org/<project>.json` and named
+    `<project> · <cycle> · <proposal>`; a group's folder below `Results/`
+    (`TSAXS384/Results/UPenn`) is `<project>_<group>`. The run metadata only
+    Bluesky holds (Tiled) is left for later, at the user's word — `plan.md`.
 
 Commit messages are written in my own voice and carry no assistant
 co-author trailer.
@@ -291,10 +323,16 @@ Core logic, all Streamlit-free:
   `stem_of` — which folder holds which product, and the frame a file is of.
 - `src/pyscattviz/org/cms.py`: a CMS experiment read from its names — frames,
   raw-against-reduced progress, samples, in-situ runs, the pyDataOrg links.
-- `src/pyscattviz/org/layouts.py`: the `cms` and `products` layouts,
-  `detect_layout`, `describe_tree` (what a model is shown of a folder).
+- `src/pyscattviz/org/smi.py`: an SMI project read from its names —
+  `parse_frame`, the project's parts and folder, its raw `user_data/` frames
+  and what is still to reduce, and `describe`, the beamline record
+  (identity, acquisition, strategy, reduction configs, logs).
+- `src/pyscattviz/org/layouts.py`: the `cms`, `smi` and `products` layouts
+  (a `Layout` may carry `describe`), `detect_layout`, `describe_tree` (what
+  a model is shown of a folder).
 - `src/pyscattviz/org/store.py`: `Source`, `create_org`/`open_org`, the org's
-  name and suggested place, recent orgs.
+  name and suggested place, recent orgs, `describe`/`beamline` (the record
+  of decision 28).
 - `src/pyscattviz/org/ask.py`: the models, the context a question is asked
   with, `ask`, and `propose_source`/`parse_proposal`.
 - `src/pyscattviz/org/analysis.py`: a peak's area, position and width along a
@@ -363,6 +401,12 @@ Tests:
   sensor). `tests/test_org_cms.py`, `test_org_store.py`, `test_org_ask.py`
   and `test_org_pages.py` run on it; a model is a stand-in Python script.
   `tests/test_org_figures.py` checks the auto limits on arrays.
+  `tests/test_org_smi.py` writes a small SMI project (`projects/Demo`: two
+  films at two angles and three spots, WAXS arcs with z jitter, stitched
+  products for all spots but one, an unreduced AgBH, alignment frames, a
+  `configs/*.yaml`, `Mask/`, `yz_logs/`) and checks the names, the raw
+  matching, the org's place and name, the strategy, the configs and the
+  *Beamline* expander on the Org page.
   The org tests that need pyDataOrg skip without it.
 
 ## Last verification
@@ -413,7 +457,12 @@ sheets: QYu GI at 7 angles, WAXS arcs 0, 20, 40, SAXS at 40, 3 spots at
 −1000, 0, +1000 µm, 16.15 keV, 1 s (`2026C3_HZheng.py`'s `GI`); HZheng 9
 spots on a 3 × 3 grid; UPenn a 13-point cross of ±900 µm; PGuo 12 angles,
 5 spots. A QYu org built from it into the scratchpad was 512 KB and opened
-again with its record. The live GUI was not run on it.
+again with its record. The Org page, run headless (`AppTest`) on the real
+`projects/QYu/Results`, recognised *SMI project*, offered
+`.../projects/QYu/Org/QYu.json` named `QYu · 2026-3 · pass-321337`, and
+showed *Beamline, acquisition and reduction*. The live GUI was not run on it:
+`QYu/Org/` still holds only the `products` org `Results.json` (2026-10-22).
+PyYAML 6.0 is in the Droplet env, so the configs are read there.
 
 ## Open work
 
@@ -421,6 +470,16 @@ What is still to do, in order, is in [plan.md](plan.md). When an item there is
 done, move its evidence here and take it out of the plan.
 
 ## Closed, with evidence
+
+Closed on 2026-10-21:
+
+- *Make an org* raised `AttributeError: module
+  'pyscattviz.app.components.org.state' has no attribute 'unsaved'` at
+  `14_Org.py` line 373, though `state.unsaved` is on disk. The server had
+  been started before `0.22.0`'s `state.py`: Streamlit re-reads a page
+  script on every run, but keeps the modules it imports. Restarting
+  `./run PORT PASSWORD` fixed it (confirmed by the user). Restart after
+  every pull or edit of a module.
 
 Closed in `0.7.1`:
 

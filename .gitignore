@@ -1,6 +1,8 @@
 ### AL ###
 #Template for AL projects for Dynamics 365 Business Central
 #launch.json folder
+Demo/
+2026-3_pass-321244_MHe.json
 Org/
 .vscode/
 #Cache folder
