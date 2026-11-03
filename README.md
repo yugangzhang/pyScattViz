@@ -313,10 +313,18 @@ that environment behind a password, without creating `.venv`:
 ```
 
 Open `http://<workstation>:5649` and enter the password once; it covers every
-page until the browser tab is reloaded. The interpreter defaults to
-`/nsls2/users/yuzhang/conda_envs/Droplet/bin/python`; point `PYSCATTVIZ_PYTHON`
-at another environment's `python` to use that one, after a one-time
-`python -m pip install -e .` there.
+page until the browser tab is reloaded. The launcher uses `python` (or
+`python3`) from your `PATH`, so it runs in your active conda or virtual
+environment on any workstation:
+
+```bash
+conda activate pyScattering   # or Droplet at the beamline
+./run 5641 asdf --ask
+```
+
+Install once with `python -m pip install -e .` in the chosen environment.
+To select an interpreter explicitly, set `PYSCATTVIZ_PYTHON` to its path:
+`PYSCATTVIZ_PYTHON=/path/to/env/bin/python ./run 5641 asdf --ask`.
 
 Options after the positional ones go to `pyscattviz` as they are:
 `./run 5649 asdf --org <proposal>/Org` opens the Org pages on that org

@@ -7,13 +7,11 @@
 #   ./run 5649                       # no password
 #   ./run 5649 asdf --org <proposal>/Org   # the Org pages open on that org
 #
-# The interpreter defaults to the Droplet environment; point PYSCATTVIZ_PYTHON
-# at another one to use that instead. pyScattViz must already be importable
-# there (pip install -e . once). start_linux.sh and its .venv are untouched.
+# Uses python (or python3) on PATH, including your active conda or virtualenv.
+# Set PYSCATTVIZ_PYTHON to use another interpreter. pyScattViz must already be
+# importable there (python -m pip install -e . once).
 # Options after the positional ones go to pyscattviz as they are (--ask turns
 # Ask AI on behind the password: the model bills the account running this).
-
-PYTHON="${PYSCATTVIZ_PYTHON:-/nsls2/users/yuzhang/conda_envs/Droplet/bin/python}"
 
 if [[ $# -lt 1 || "$1" == "-h" || "$1" == "--help" ]]; then
     sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
@@ -33,9 +31,20 @@ if [[ ! "$PORT" =~ ^[0-9]+$ ]] || (( PORT < 1 || PORT > 65535 )); then
     echo "Port must be a number between 1 and 65535, not '$PORT'." >&2
     exit 1
 fi
-if [[ ! -x "$PYTHON" ]]; then
-    echo "No Python at $PYTHON. Set PYSCATTVIZ_PYTHON to the environment's python." >&2
-    exit 1
+if [[ -n "${PYSCATTVIZ_PYTHON:-}" ]]; then
+    PYTHON="$(command -v "$PYSCATTVIZ_PYTHON" 2>/dev/null || true)"
+    if [[ ! -x "$PYTHON" ]]; then
+        echo "No executable Python at $PYSCATTVIZ_PYTHON." >&2
+        echo "Set PYSCATTVIZ_PYTHON to the environment's python." >&2
+        exit 1
+    fi
+else
+    PYTHON="$(command -v python || command -v python3 || true)"
+    if [[ ! -x "$PYTHON" ]]; then
+        echo "No Python found on PATH. Activate a conda or virtual environment," >&2
+        echo "or set PYSCATTVIZ_PYTHON to the environment's python." >&2
+        exit 1
+    fi
 fi
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
