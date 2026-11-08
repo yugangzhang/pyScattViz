@@ -7,14 +7,6 @@ PAGES_DIR = Path(__file__).parents[1] / "src" / "pyscattviz" / "app" / "pages"
 PAGE = PAGES_DIR / "02_Data_Selection.py"
 
 
-@pytest.fixture(autouse=True)
-def isolated_config(tmp_path_factory, monkeypatch):
-    """Keep saved collections and settings out of the developer's home folder."""
-
-    monkeypatch.setenv("PYSCATTVIZ_CONFIG_DIR", str(tmp_path_factory.mktemp("pyscattviz_config")))
-    monkeypatch.setenv("PYSCATTVIZ_OUTPUT_DIR", str(tmp_path_factory.mktemp("pyscattviz_output")))
-
-
 @pytest.fixture
 def proposal(tmp_path):
     for geometry in ("giwaxs", "gisaxs"):

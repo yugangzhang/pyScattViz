@@ -8,7 +8,6 @@ lands in the right place in the other.
 from pathlib import Path
 
 import numpy as np
-import pytest
 from conftest import open_frame
 from streamlit.testing.v1 import AppTest
 
@@ -29,12 +28,6 @@ QX = np.linspace(-2.0, 2.0, 81)
 QZ = np.linspace(-2.0, 2.0, 81)
 Q = np.linspace(0.05, 3.0, 60)
 PHI = np.linspace(-179.0, 179.0, 72)
-
-
-@pytest.fixture(autouse=True)
-def isolated_config(tmp_path_factory, monkeypatch):
-    monkeypatch.setenv("PYSCATTVIZ_CONFIG_DIR", str(tmp_path_factory.mktemp("pyscattviz_config")))
-    monkeypatch.setenv("PYSCATTVIZ_OUTPUT_DIR", str(tmp_path_factory.mktemp("pyscattviz_output")))
 
 
 def test_a_ring_is_an_annulus_on_the_image_and_a_band_on_the_caked_map():

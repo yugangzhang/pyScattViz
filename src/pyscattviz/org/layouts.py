@@ -54,6 +54,7 @@ PATTERN_FIELDS: Dict[str, type] = {
     "sample": str,
     "pos": int,
     "x": float,
+    "y": float,
     "th": float,
     "exposure_s": float,
     "scan": int,

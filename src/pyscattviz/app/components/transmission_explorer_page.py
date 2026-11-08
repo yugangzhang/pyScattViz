@@ -47,6 +47,7 @@ from pyscattviz.app.components.frames import (
     render_frame_picker,
     render_frame_stepper,
 )
+from pyscattviz.app.components.linecuts import cut_bands, cuts_figure, cuts_table
 from pyscattviz.app.components.saving import render_output_settings, render_save_panel
 
 # Shared scattering engine (aliased to the underscore names used below).
@@ -74,9 +75,6 @@ from pyscattviz.app.components.scattering import (
 )
 from pyscattviz.app.components.scattering import (
     axrange as _axrange,
-)
-from pyscattviz.app.components.scattering import (
-    band_profile as _band_profile,
 )
 from pyscattviz.app.components.scattering import (
     curve_style_controls as _curve_style_controls,
@@ -555,8 +553,6 @@ else:
 
 cut_curves = []  # list of (name, xarr, yarr)
 qphi_shapes = []
-_band_color = "rgba(255,0,0,0.15)"
-_line_color = "crimson"
 
 if centers and "qphi" in active_products and sel["has_qphi"]:
     # Use the same cleaned map as panel C and the re-integrated curve.  The old
@@ -565,41 +561,16 @@ if centers and "qphi" in active_products and sel["has_qphi"]:
     # straight back into both kinds of line cut.
     q, phi, qphi, _clean_info = cleaning.clean_qphi(sel)
     if qphi is not None:
-        for c in centers:
-            if _is_qcut:  # band in q → profile along phi
-                res = _band_profile(qphi, phi, q, c, width)
-                if res:
-                    cut_curves.append((f"q={c:g}", res[0], res[1]))
-                qphi_shapes.append(
-                    dict(
-                        type="rect",
-                        xref="x",
-                        yref="y",
-                        y0=float(phi.min()),
-                        y1=float(phi.max()),
-                        x0=c - width / 2,
-                        x1=c + width / 2,
-                        fillcolor=_band_color,
-                        line=dict(color=_line_color, width=1),
-                    )
-                )
-            else:  # band in phi → profile along q
-                res = _band_profile(qphi, q, phi, c, width)
-                if res:
-                    cut_curves.append((f"φ={c:g}", res[0], res[1]))
-                qphi_shapes.append(
-                    dict(
-                        type="rect",
-                        xref="x",
-                        yref="y",
-                        x0=float(q.min()),
-                        x1=float(q.max()),
-                        y0=c - width / 2,
-                        y1=c + width / 2,
-                        fillcolor=_band_color,
-                        line=dict(color=_line_color, width=1),
-                    )
-                )
+        # A q band gives I along φ; a φ band, I along q.
+        cut_curves, qphi_shapes = cut_bands(
+            qphi,
+            q,
+            phi,
+            centers,
+            width,
+            band_on="x" if _is_qcut else "y",
+            name="q" if _is_qcut else "φ",
+        )
 
 # ===========================================================================
 # Four panels: A raw · B q-image (reserved) · C q–φ · D I(q)
@@ -892,33 +863,20 @@ if centers:
             st.caption("Profile curve style (applied to all cuts)")
             lc_style = _curve_style_controls(f"{STATE_PREFIX}_lc_style", defaults={"width": 2.0})
 
-        import plotly.express as px
-
-        base_colors = px.colors.sample_colorscale(
-            "Turbo", np.linspace(0, 1, max(1, len(cut_curves)))
-        )
-        fig = go.Figure()
-        for (name, xa, ya), col in zip(cut_curves, base_colors):
-            tk = _apply_curve_style(dict(x=xa, y=ya, name=name), lc_style, base_color=col)
-            fig.add_trace(go.Scatter(**tk))
-        fig.update_xaxes(title_text=xlab, range=_axrange(lc_xr[0], lc_xr[1], xlog))
-        fig.update_yaxes(title_text="I (band mean)", range=_axrange(lc_yr[0], lc_yr[1], logiq))
-        _style_1d_axes(fig, xlog, logiq)
-        fig.update_layout(
-            height=420,
-            template="plotly_white",
-            margin=dict(l=60, r=15, t=25, b=50),
-            legend=dict(orientation="h", y=1.05),
+        fig = cuts_figure(
+            cut_curves,
+            xlab,
+            style=lc_style,
+            x_range=lc_xr,
+            y_range=lc_yr,
+            logx=xlog,
+            logy=logiq,
         )
         st.plotly_chart(fig, use_container_width=True)
 
-        # CSV export: outer-join all profiles on their common x-axis.
+        # CSV export: all profiles outer-joined on their common x-axis.
         buf = io.StringIO()
-        frames = [pd.DataFrame({xlab: xa, f"I[{name}]": ya}) for name, xa, ya in cut_curves]
-        out = frames[0]
-        for f in frames[1:]:
-            out = out.merge(f, on=xlab, how="outer")
-        out = out.sort_values(xlab)
+        out = cuts_table(cut_curves, xlab)
         out.to_csv(buf, index=False)
         st.download_button(
             "⬇️ Download line-cuts (CSV)",

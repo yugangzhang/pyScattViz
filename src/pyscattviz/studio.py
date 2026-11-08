@@ -7,25 +7,27 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from PIL import Image
+
+from pyscattviz.dataio import CURVE_SUFFIXES, DataReadError, read_image_bytes, read_table_bytes
 
 
 def read_numeric_table(payload: bytes, filename: str) -> pd.DataFrame:
-    """Read a CSV/TXT payload and retain columns containing numeric data."""
+    """Read an uploaded table, including commented XEUSS q/I/uncertainty data."""
 
-    suffix = Path(filename).suffix.lower()
-    separator = "," if suffix == ".csv" else None
     try:
-        table = pd.read_csv(
-            io.BytesIO(payload),
-            sep=separator,
-            engine="python" if separator is None else "c",
-        )
-    except (OSError, UnicodeDecodeError, pd.errors.ParserError) as exc:
-        raise ValueError(f"Could not read {filename} as a numeric table.") from exc
+        return read_table_bytes(payload, filename)
+    except DataReadError:
+        # Studio also accepts a single numeric column or tables with text
+        # labels, which do not contain the all-numeric rows a curve requires.
+        pass
+    separator = "," if Path(filename).suffix.lower() == ".csv" else None
+    try:
+        table = pd.read_csv(io.BytesIO(payload), sep=separator, engine="python")
+    except (OSError, UnicodeDecodeError, pd.errors.ParserError, ValueError) as exc:
+        raise DataReadError(f"Could not read {filename} as a numeric table.") from exc
     numeric = table.apply(pd.to_numeric, errors="coerce").dropna(axis=1, how="all")
     if numeric.empty:
-        raise ValueError(f"{filename} contains no numeric columns.")
+        raise DataReadError(f"{filename} contains no numeric columns.")
     return numeric
 
 
@@ -40,13 +42,9 @@ def read_array_bundle(payload: bytes, filename: str) -> dict[str, np.ndarray]:
         if suffix == ".npz":
             with np.load(io.BytesIO(payload), allow_pickle=False) as archive:
                 return {name: np.asarray(archive[name]) for name in archive.files}
-        if suffix in {".csv", ".txt", ".dat"}:
+        if suffix in CURVE_SUFFIXES:
             return {Path(filename).stem: read_numeric_table(payload, filename).to_numpy()}
-        with Image.open(io.BytesIO(payload)) as image:
-            array = np.asarray(image, dtype=float)
-        if array.ndim == 3:
-            array = array[..., :3].mean(axis=2)
-        return {Path(filename).stem: array}
+        return {Path(filename).stem: read_image_bytes(payload, filename)}
     except (OSError, ValueError, KeyError) as exc:
         raise ValueError(f"Could not read a numeric array from {filename}.") from exc
 

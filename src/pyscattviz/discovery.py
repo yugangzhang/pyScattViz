@@ -35,6 +35,7 @@ from collections.abc import Iterable, Sequence
 from datetime import datetime
 from pathlib import Path
 
+from pyscattviz.dataio import ARRAY_SUFFIXES, CURVE_SUFFIXES, IMAGE_SUFFIXES
 from pyscattviz.filters import term_matches
 
 __all__ = [
@@ -97,9 +98,9 @@ def is_product_folder(name: str | Path) -> bool:
 
 # File extensions the viewer can actually open, grouped by how they are used.
 DATA_EXTENSIONS = {
-    "curve": (".csv", ".txt", ".dat", ".chi", ".xy"),
-    "array": (".npz", ".npy"),
-    "image": (".tif", ".tiff", ".png", ".jpg", ".jpeg"),
+    "curve": CURVE_SUFFIXES,
+    "array": ARRAY_SUFFIXES,
+    "image": IMAGE_SUFFIXES,
 }
 
 # Directories that never contain user data and are expensive to walk.

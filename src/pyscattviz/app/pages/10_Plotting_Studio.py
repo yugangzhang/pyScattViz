@@ -17,7 +17,7 @@ import pyscattviz.plotting as pv
 from pyscattviz.app.auth import require_password
 from pyscattviz.app.components.saving import render_output_settings, render_save_panel
 from pyscattviz.app.components.scattering import load_qimg
-from pyscattviz.app.state import action_key, keep_widget_state
+from pyscattviz.app.state import action_key, coerce_choice, coerce_choices, keep_widget_state
 from pyscattviz.dataio import DataReadError
 from pyscattviz.studio import (
     demo_curve_table,
@@ -98,8 +98,10 @@ with tab_1d:
         table_1d = _uploaded_table("studio_1d_upload", table_1d)
     columns = table_1d.columns.tolist()
     c1, c2 = st.columns([1, 2])
+    coerce_choice(st.session_state, "studio_1d_x", columns)
     x_column = c1.selectbox("x column", columns, key="studio_1d_x")
     y_options = [column for column in columns if column != x_column]
+    coerce_choices(st.session_state, "studio_1d_y", y_options)
     y_columns = c2.multiselect(
         "y column(s)",
         y_options,
@@ -185,8 +187,8 @@ with tab_2d:
     bundle: dict[str, np.ndarray] = {"demo_intensity": demo_image()}
     if source_2d == "Upload array/image":
         upload_2d = st.file_uploader(
-            "Upload NPY, NPZ, CSV, TXT, TIFF, PNG, or JPEG",
-            type=["npy", "npz", "csv", "txt", "dat", "tif", "tiff", "png", "jpg", "jpeg"],
+            "Upload NPY, NPZ, CSV, TXT, DAT, EDF, TIFF, PNG, or JPEG",
+            type=["npy", "npz", "csv", "txt", "dat", "edf", "tif", "tiff", "png", "jpg", "jpeg"],
             key=action_key(st.session_state, "studio_2d_upload"),
         )
         if upload_2d is not None:
@@ -215,6 +217,7 @@ with tab_2d:
 
     arrays_2d = two_dimensional_arrays(bundle)
     if arrays_2d:
+        coerce_choice(st.session_state, "studio_2d_array", list(arrays_2d))
         a1, a2, a3, a4 = st.columns(4)
         array_name = a1.selectbox("2D array", list(arrays_2d), key="studio_2d_array")
         cmap_2d = a2.selectbox(
@@ -288,7 +291,7 @@ with tab_3d:
     else:
         upload_3d = st.file_uploader(
             "Upload a 2D NPY, NPZ, CSV, TXT, or image",
-            type=["npy", "npz", "csv", "txt", "dat", "tif", "tiff", "png", "jpg", "jpeg"],
+            type=["npy", "npz", "csv", "txt", "dat", "edf", "tif", "tiff", "png", "jpg", "jpeg"],
             key=action_key(st.session_state, "studio_3d_upload"),
         )
         uploaded_bundle = {"demo_intensity": demo_image(120)}
@@ -301,6 +304,7 @@ with tab_3d:
         if not matrices:
             st.warning("No 2D matrix was found; showing the demo intensity surface.")
             matrices = {"demo_intensity": demo_image(120)}
+        coerce_choice(st.session_state, "studio_3d_matrix", list(matrices))
         name_3d = st.selectbox("Surface matrix", list(matrices), key="studio_3d_matrix")
         z_3d = matrices[name_3d]
         step_y = max(1, int(np.ceil(z_3d.shape[0] / 100)))
@@ -359,8 +363,10 @@ with tab_multi:
         table_multi = _uploaded_table("studio_multi_upload", table_multi)
     multi_columns = table_multi.columns.tolist()
     m1, m2, m3 = st.columns(3)
+    coerce_choice(st.session_state, "studio_multi_x", multi_columns)
     multi_x = m1.selectbox("Shared x column", multi_columns, key="studio_multi_x")
     multi_y_options = [column for column in multi_columns if column != multi_x]
+    coerce_choices(st.session_state, "studio_multi_y", multi_y_options)
     multi_y = m2.multiselect(
         "Panel y columns",
         multi_y_options,

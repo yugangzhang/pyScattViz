@@ -7,7 +7,7 @@ import shlex
 from datetime import datetime
 from pathlib import Path
 
-from pyscattviz.data_sources import translate_remote_path
+from pyscattviz.data_sources import resolve_path
 
 
 def human_size(size: int) -> str:
@@ -134,7 +134,7 @@ def run_browser_command(command: str, cwd: str | Path, path_mappings=()) -> dict
         error = f"{operation} accepts one path; quote paths that contain spaces."
     else:
         requested_path = arguments[0] if arguments else "."
-        mapped_path, _mapping = translate_remote_path(requested_path, path_mappings)
+        mapped_path, _mapping = resolve_path(requested_path, path_mappings)
         target = resolve_browser_path(mapped_path, current)
         try:
             if operation == "cd":

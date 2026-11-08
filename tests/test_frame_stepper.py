@@ -20,12 +20,6 @@ from pyscattviz.app.components.frames import apply_pending_step
 PAGES_DIR = Path(__file__).parents[1] / "src" / "pyscattviz" / "app" / "pages"
 
 
-@pytest.fixture(autouse=True)
-def isolated_config(tmp_path_factory, monkeypatch):
-    monkeypatch.setenv("PYSCATTVIZ_CONFIG_DIR", str(tmp_path_factory.mktemp("pyscattviz_config")))
-    monkeypatch.setenv("PYSCATTVIZ_OUTPUT_DIR", str(tmp_path_factory.mktemp("pyscattviz_output")))
-
-
 @pytest.fixture
 def saxs(tmp_path):
     root = tmp_path / "saxs" / "analysis"

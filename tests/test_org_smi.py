@@ -114,14 +114,6 @@ def project(tmp_path) -> Path:
     return home
 
 
-@pytest.fixture
-def settings(tmp_path, monkeypatch):
-    monkeypatch.setenv("PYSCATTVIZ_CONFIG_DIR", str(tmp_path / "settings"))
-    monkeypatch.setenv("PYSCATTVIZ_OUTPUT_DIR", str(tmp_path / "output"))
-    monkeypatch.setenv(store.ORGS_ENV, str(tmp_path / "orgs"))
-    monkeypatch.delenv(store.ORG_ENV, raising=False)
-
-
 # ---------------------------------------------------------------------------
 # Names
 # ---------------------------------------------------------------------------
@@ -214,6 +206,20 @@ def test_an_smi_project_is_read_with_its_raw_frames(project):
     assert progress.loc["gisaxs", "raw"] == 12 and progress.loc["gisaxs", "to_reduce"] == 0
 
 
+def test_a_grid_of_spots_is_told_apart_by_y(tmp_path):
+    """HZheng's spots: a 3 × 3 grid, three of them at each x."""
+    results = tmp_path / "Results" / "giwaxs" / "cir_avg"
+    results.mkdir(parents=True)
+    grid = [(x, y) for x in (11500.0, 11800.0, 12100.0) for y in (-2495.0, 0.0, 2495.0)]
+    for k, (x, y) in enumerate(grid):
+        name = _name("film_G", x, y, 2000.0, "-0.0", 50 + k, "WAXS", ai=0.15)
+        (results / f"Cir_Avg_{name}.csv").write_text("q,I\n0.1,1\n0.2,2\n")
+    frames = layouts.index(tmp_path / "Results", "smi")
+    table = cms.sample_table(frames).set_index("sample")
+    assert (table.loc["film_G", "spots"], table.loc["film_G", "repeats"]) == (9, 1)
+    assert table.loc["film_G", "y_um"] == "-2495–2495"
+
+
 def test_an_smi_project_is_named_and_kept_beside_its_data(project):
     results = project / "Results"
     assert store.title(results) == "Demo · 2026-3 · pass-000002"
@@ -273,7 +279,7 @@ def test_the_reduction_configs_are_kept_as_written(project):
 
 
 @needs_pydataorg
-def test_an_smi_org_keeps_how_it_was_measured(project, settings):
+def test_an_smi_org_keeps_how_it_was_measured(project):
     results = project / "Results"
     org = store.create_org(store.suggest_store(results), results)
     assert org.path == project / "Org" / "Demo.json"
@@ -302,7 +308,7 @@ def test_an_smi_org_keeps_how_it_was_measured(project, settings):
 
 
 @needs_pydataorg
-def test_the_org_page_shows_how_it_was_measured(project, settings):
+def test_the_org_page_shows_how_it_was_measured(project):
     app = AppTest.from_file(str(PAGES / "14_Org.py"), default_timeout=30)
     app.session_state["pyscattviz_active_root"] = str(project / "Results")
     app.run()

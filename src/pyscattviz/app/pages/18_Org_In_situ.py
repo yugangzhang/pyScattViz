@@ -8,7 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from pyscattviz.app.auth import require_password
-from pyscattviz.app.state import action_key, keep_widget_state
+from pyscattviz.app.state import action_key, coerce_choice, keep_widget_state
 
 keep_widget_state(st.session_state)
 require_password()
@@ -54,6 +54,7 @@ axes = [
     for k in cms.RUN_AXES
     if k == "time" or np.isfinite(pd.to_numeric(part[k], errors="coerce")).any()
 ]
+coerce_choice(st.session_state, "svorg_run_axis", axes)
 axis = b.selectbox("Against", axes, format_func=lambda k: cms.RUN_AXES[k], key="svorg_run_axis")
 first_qimg = next((p for p in part["qimg"] if isinstance(p, str)), None)
 try:
@@ -83,6 +84,22 @@ def body() -> None:
     if every:
         state.rescan()
         state.sync_org()
+    drawn, tables, arrays = {}, {}, {}
+    draw(drawn, tables, arrays)
+    controls.save_panels(
+        "Org In-situ",
+        "svorg_run",
+        drawn,
+        f"{series}{th_file}",
+        experiment=state.title(),
+        tables=tables,
+        arrays=arrays,
+    )
+
+
+def draw(drawn: dict, tables: dict, arrays: dict) -> None:
+    """The run's panels; each is kept in *drawn*, with its table or arrays,
+    as it is drawn."""
     now = state.frames()
     run = cms.frames_of(now, folder, series, det_folder=det, th=th)
     run = run[run["cir"].map(lambda p: isinstance(p, str))]
@@ -108,47 +125,46 @@ def body() -> None:
     left, right = st.columns([3, 2])
     with left:
         keep = controls.q_window(q, limits["q"])
-        st.plotly_chart(
-            figures.waterfall_figure(
-                q[keep],
-                values,
-                stack[:, keep],
-                v_label,
-                title=" · ".join(x for x in (series, th_text) if x),
-                cmap=show["cmap"],
-                log=show["log"],
-                logq=show["logx"],
-                vmin=limits["map_I"][0],
-                vmax=limits["map_I"][1],
-                y_range=limits["axis"],
-                marker=values[i],
-                height=show["height"] + 40,
-            ),
-            width="stretch",
-            key="svorg_run_waterfall_chart",
+        drawn["Waterfall"] = figures.waterfall_figure(
+            q[keep],
+            values,
+            stack[:, keep],
+            v_label,
+            title=" · ".join(x for x in (series, th_text) if x),
+            cmap=show["cmap"],
+            log=show["log"],
+            logq=show["logx"],
+            vmin=limits["map_I"][0],
+            vmax=limits["map_I"][1],
+            y_range=limits["axis"],
+            marker=values[i],
+            height=show["height"] + 40,
         )
+        st.plotly_chart(drawn["Waterfall"], width="stretch", key="svorg_run_waterfall_chart")
     with right:
         lines = [
             (f"first ({t[0]:g})", q, stack[0]),
             (f"this ({t[i]:g})", q, stack[i]),
             (f"last ({t[-1]:g})", q, stack[-1]),
         ]
+        drawn["First · this · last"] = figures.curves_figure(
+            lines,
+            logx=show["logx"],
+            logy=show["logy"],
+            x_range=limits["q"],
+            y_range=limits["iq_I"],
+            line_colors=["#9aa5b1", "#d62728", "#1f2a44"],
+            width=lines_shown["width"],
+            markers=lines_shown["markers"],
+            legend=lines_shown["legend"],
+            title="I(q)",
+            height=show["height"] + 40,
+        )
         st.plotly_chart(
-            figures.curves_figure(
-                lines,
-                logx=show["logx"],
-                logy=show["logy"],
-                x_range=limits["q"],
-                y_range=limits["iq_I"],
-                line_colors=["#9aa5b1", "#d62728", "#1f2a44"],
-                width=lines_shown["width"],
-                markers=lines_shown["markers"],
-                legend=lines_shown["legend"],
-                title="I(q)",
-                height=show["height"] + 40,
-            ),
-            width="stretch",
-            key="svorg_run_frame_iq_chart",
+            drawn["First · this · last"], width="stretch", key="svorg_run_frame_iq_chart"
+        )
+        tables["First · this · last"] = pd.DataFrame(
+            {"q": q, **{name: iq for name, _, iq in lines}}
         )
 
     readings = {
@@ -156,10 +172,10 @@ def body() -> None:
         "T (°C)": pd.to_numeric(run["T_C"], errors="coerce").to_numpy(float),
     }
     if any(np.isfinite(v).any() for v in readings.values()):
-        st.plotly_chart(
-            figures.conditions_figure(t, readings, t_label, marker=t[i]),
-            width="stretch",
-            key="svorg_run_conditions_chart",
+        drawn["Cell readings"] = figures.conditions_figure(t, readings, t_label, marker=t[i])
+        st.plotly_chart(drawn["Cell readings"], width="stretch", key="svorg_run_conditions_chart")
+        tables["Cell readings"] = pd.DataFrame(
+            {t_label: t, **readings, "stem": run["stem"].to_numpy()}
         )
 
     if isinstance(row["qimg"], str) and st.toggle(
@@ -170,30 +186,29 @@ def body() -> None:
         except DataReadError as exc:  # caught half-written by the reduction
             st.warning(str(exc))
         else:
-            st.plotly_chart(
-                figures.image_figure(
-                    z,
-                    qx,
-                    qz,
-                    xlabel,
-                    "qz (Å⁻¹)",
-                    mask=mask,
-                    title="q-image",
-                    cmap=show["cmap"],
-                    log=show["log"],
-                    vmin=limits["qimg_I"][0],
-                    vmax=limits["qimg_I"][1],
-                    x_range=limits["qimg_x"],
-                    y_range=limits["qimg_z"],
-                    aspect=show["aspect"],
-                    height=show["height"] + 100,
-                ),
-                width="stretch",
-                key="svorg_run_qimg_chart",
+            drawn["q-image"] = figures.image_figure(
+                z,
+                qx,
+                qz,
+                xlabel,
+                "qz (Å⁻¹)",
+                mask=mask,
+                title="q-image",
+                cmap=show["cmap"],
+                log=show["log"],
+                vmin=limits["qimg_I"][0],
+                vmax=limits["qimg_I"][1],
+                x_range=limits["qimg_x"],
+                y_range=limits["qimg_z"],
+                aspect=show["aspect"],
+                height=show["height"] + 100,
             )
+            st.plotly_chart(drawn["q-image"], width="stretch", key="svorg_run_qimg_chart")
+            arrays["q-image"] = {"qimg": z, xlabel.split(" ")[0]: qx, "qz": qz}
 
     table = pd.DataFrame(stack.T, columns=[f"{v:g}" for v in values])
     table.insert(0, "q", q)
+    tables["Waterfall"] = table
     st.download_button(
         f"The waterfall (CSV: q, then a column per {v_label})",
         table.to_csv(index=False),
@@ -205,31 +220,33 @@ def body() -> None:
         return
     st.subheader("Frames along the run")
     a, _ = st.columns([1, 3])
+    kept = st.session_state.get("svorg_run_count")
+    if isinstance(kept, (int, float)) and not 2 <= kept <= len(run):
+        # A count kept from a longer run is brought inside this one.
+        st.session_state["svorg_run_count"] = int(min(max(kept, 2), len(run)))
     count = a.number_input("How many", 2, len(run), min(12, len(run)), key="svorg_run_count")
     pick = cms.evenly_spaced(len(run), int(count))
     finite = values[np.isfinite(values)]
     lo, hi = (float(finite.min()), float(finite.max())) if finite.size else (0.0, 1.0)
     cmap = lines_shown["cmap"] or "Viridis"
-    st.plotly_chart(
-        figures.curves_figure(
-            [(f"{values[k]:g}", q, stack[k]) for k in pick],
-            logx=show["logx"],
-            logy=show["logy"],
-            offset=lines_shown["offset"],
-            cmap=cmap,
-            line_colors=figures.value_colors(values[pick], cmap, lo, hi),
-            x_range=limits["q"],
-            y_range=limits["along_I"],
-            width=lines_shown["width"],
-            markers=lines_shown["markers"],
-            legend=False,
-            colorbar=(v_label, lo, hi),
-            title=f"coloured by {v_label}",
-            height=show["height"] + 60,
-        ),
-        width="stretch",
-        key="svorg_run_along_chart",
+    drawn["Frames along the run"] = figures.curves_figure(
+        [(f"{values[k]:g}", q, stack[k]) for k in pick],
+        logx=show["logx"],
+        logy=show["logy"],
+        offset=lines_shown["offset"],
+        cmap=cmap,
+        line_colors=figures.value_colors(values[pick], cmap, lo, hi),
+        x_range=limits["q"],
+        y_range=limits["along_I"],
+        width=lines_shown["width"],
+        markers=lines_shown["markers"],
+        legend=False,
+        colorbar=(v_label, lo, hi),
+        title=f"coloured by {v_label}",
+        height=show["height"] + 60,
     )
+    st.plotly_chart(drawn["Frames along the run"], width="stretch", key="svorg_run_along_chart")
+    tables["Frames along the run"] = table.iloc[:, [0, *(1 + pick)]]
 
     st.subheader("A peak along the run")
     st.caption(
@@ -248,19 +265,17 @@ def body() -> None:
         "to q", value=float(np.round(np.quantile(qs, 0.6), 3)), format="%g", key="svorg_run_phi"
     )
     found = analysis.peaks(q, stack, p_lo, p_hi)
-    st.plotly_chart(
-        figures.trend_figure(
-            values,
-            {"area": found["area"], "q of max (Å⁻¹)": found["q_max"], "FWHM (Å⁻¹)": found["fwhm"]},
-            v_label,
-            marker=values[i],
-            height=520,
-        ),
-        width="stretch",
-        key="svorg_run_peak_chart",
+    drawn["Peak along the run"] = figures.trend_figure(
+        values,
+        {"area": found["area"], "q of max (Å⁻¹)": found["q_max"], "FWHM (Å⁻¹)": found["fwhm"]},
+        v_label,
+        marker=values[i],
+        height=520,
     )
+    st.plotly_chart(drawn["Peak along the run"], width="stretch", key="svorg_run_peak_chart")
     found.insert(0, v_label, values)
     found.insert(1, "stem", run["stem"].to_numpy())
+    tables["Peak along the run"] = found
     st.download_button(
         "The peak along the run (CSV)",
         found.to_csv(index=False),

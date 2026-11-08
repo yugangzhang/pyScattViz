@@ -23,12 +23,6 @@ from pyscattviz.despike import DEFAULT_RATIO, DEFAULT_WINDOW, DEFAULT_ZMAX
 PAGES_DIR = Path(__file__).parents[1] / "src" / "pyscattviz" / "app" / "pages"
 
 
-@pytest.fixture(autouse=True)
-def isolated_config(tmp_path_factory, monkeypatch):
-    monkeypatch.setenv("PYSCATTVIZ_CONFIG_DIR", str(tmp_path_factory.mktemp("pyscattviz_config")))
-    monkeypatch.setenv("PYSCATTVIZ_OUTPUT_DIR", str(tmp_path_factory.mktemp("pyscattviz_output")))
-
-
 def test_a_log_axis_range_is_given_in_log_units():
     """Passing raw q drew the panel at 10^0.001 … 10^0.5, i.e. 1 … 3 A^-1."""
 
@@ -179,10 +173,12 @@ def test_linecuts_use_the_cleaning_pipeline():
     """A hot pixel hidden on panel C must not leak back into its line cut."""
 
     source = (PAGES_DIR.parent / "components" / "transmission_explorer_page.py").read_text()
-    linecut_block = source[source.index("if centers and \"qphi\"") : source.index(
-        "# ===========================================================================\n"
-        "# Four panels"
-    )]
+    linecut_block = source[
+        source.index('if centers and "qphi"') : source.index(
+            "# ===========================================================================\n"
+            "# Four panels"
+        )
+    ]
 
     assert "cleaning.clean_qphi(sel)" in linecut_block
     assert "load_qphi(sel" not in linecut_block

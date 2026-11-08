@@ -16,12 +16,6 @@ from pyscattviz.console import STARTER_SNIPPETS, is_local_only, run_snippet
 PAGES_DIR = Path(__file__).parents[1] / "src" / "pyscattviz" / "app" / "pages"
 
 
-@pytest.fixture(autouse=True)
-def isolated_config(tmp_path_factory, monkeypatch):
-    monkeypatch.setenv("PYSCATTVIZ_CONFIG_DIR", str(tmp_path_factory.mktemp("pyscattviz_config")))
-    monkeypatch.setenv("PYSCATTVIZ_OUTPUT_DIR", str(tmp_path_factory.mktemp("pyscattviz_output")))
-
-
 @pytest.fixture
 def curves(tmp_path):
     folder = tmp_path / "cir_avg"

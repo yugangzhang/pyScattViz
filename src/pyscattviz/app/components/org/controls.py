@@ -5,7 +5,11 @@ explorers' (GISAXS, GIWAXS …): log axes, colour map, aspect, the q-image's
 in-plane axis, and a min and a max box for every axis and intensity of
 every panel — blank is auto (:mod:`.figures`).
 
-Widget keys start ``svorg_``; the caller gives the rest.
+Widget keys start ``svorg_``; the caller gives the rest. Every page keeps
+its widgets' values (:func:`~pyscattviz.app.state.keep_widget_state`), so a
+picker whose choices change with the folder, sample or run drops a value
+that is no longer one of them before it is drawn
+(:func:`~pyscattviz.app.state.coerce_choice`) — Streamlit raises on it.
 """
 
 from __future__ import annotations
@@ -18,7 +22,9 @@ import streamlit as st
 
 from pyscattviz.app.components import scattering as sv
 from pyscattviz.app.components.org import figures
-from pyscattviz.app.state import action_key
+from pyscattviz.app.components.saving import render_save_panel
+from pyscattviz.app.state import action_key, coerce_choice
+from pyscattviz.exporting import safe_component
 
 ASPECTS = ("Equal (1:1)", "Auto", "Custom")
 QIMAGE_AXES = {"qx": "qx–qz", "qr": "qr–qz"}
@@ -39,6 +45,7 @@ def pick_folder(
     part = frames if kind is None else frames[frames["kind"] == kind]
     last = part.sort_values("scan")["folder"]
     newest = names.index(last.iloc[-1]) if len(last) else 0
+    coerce_choice(st.session_state, f"{key}_folder", names, newest)
     return container.selectbox(
         "Folder",
         names,
@@ -76,6 +83,7 @@ def pick_sample(
         return None
     last = part[part["sample"].isin(names)].sort_values("scan")["sample"]
     newest = names.index(last.iloc[-1]) if len(last) else 0
+    coerce_choice(st.session_state, f"{key}_sample", names, newest)
     return container.selectbox(
         label, names, index=newest, key=f"{key}_sample", help="Opens on the sample measured last."
     )
@@ -87,6 +95,7 @@ def pick_detector(part: pd.DataFrame, key: str, container=st) -> Optional[str]:
         return None
     if len(names) == 1:
         return names[0]
+    coerce_choice(st.session_state, f"{key}_det", names)
     return container.radio("Detector", names, horizontal=True, key=f"{key}_det")
 
 
@@ -103,6 +112,7 @@ def pick_angle(
     if len(values) == 1:
         return values[0]
     labels = [f"{a:g}" for a in values]
+    coerce_choice(st.session_state, f"{key}_th", labels)
     chosen = container.select_slider(label, labels, value=labels[0], key=f"{key}_th")
     return values[labels.index(chosen)]
 
@@ -266,6 +276,45 @@ def live(key: str, *, default: bool = False) -> Optional[int]:
     return int(b.select_slider("every (s)", [10, 15, 30, 60, 120], value=30, key=f"{key}_every"))
 
 
+def save_panels(
+    page: str,
+    key: str,
+    panels: Mapping[str, object],
+    name: str,
+    *,
+    experiment: str = "",
+    tables: Optional[Mapping[str, pd.DataFrame]] = None,
+    arrays: Optional[Mapping[str, dict]] = None,
+) -> None:
+    """*Save a panel to disk*, as on the explorers: one of *panels*
+    (``{title: figure}``), with its table or arrays where it has them, written
+    to ``<output root>/<page>/<experiment>/`` — so the figures of one
+    beamtime stay together, and apart from another's. *name* starts the
+    file's name (the sample, the frame)."""
+    if not panels:
+        return
+    st.divider()
+    st.markdown("#### 💾 Save a panel to disk")
+    titles = list(panels)
+    coerce_choice(st.session_state, f"{key}_panel", titles)
+    chosen = st.selectbox("Panel", titles, key=f"{key}_panel")
+    render_save_panel(
+        page,
+        f"{name}_{chosen}",
+        key=f"{key}_save",
+        figure=panels[chosen],
+        table=(tables or {}).get(chosen),
+        arrays=(arrays or {}).get(chosen),
+        subfolder=safe_component(experiment, fallback="") if experiment else "",
+        expanded=True,
+        caption=(
+            f"Written under the {safe_component(page)} subfolder of the output root, in a "
+            "folder named after the experiment. HTML stays interactive; PNG/SVG/PDF need "
+            "the free kaleido package."
+        ),
+    )
+
+
 def q_window(q, q_range):
     """The part of *q* inside *q_range* (``(lo, hi)``, either None)."""
     q = np.asarray(q, float)
@@ -295,5 +344,6 @@ __all__ = [
     "curve_controls",
     "curve_style",
     "live",
+    "save_panels",
     "q_window",
 ]

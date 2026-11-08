@@ -19,11 +19,6 @@ PAGES_DIR = Path(__file__).parents[1] / "src" / "pyscattviz" / "app" / "pages"
 Q = np.logspace(-2, 0.4, 50)
 
 
-@pytest.fixture(autouse=True)
-def isolated_config(tmp_path_factory, monkeypatch):
-    monkeypatch.setenv("PYSCATTVIZ_CONFIG_DIR", str(tmp_path_factory.mktemp("pyscattviz_config")))
-
-
 @pytest.fixture
 def output_root(tmp_path_factory, monkeypatch):
     folder = tmp_path_factory.mktemp("pyscattviz_output")

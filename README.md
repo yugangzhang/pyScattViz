@@ -434,6 +434,19 @@ select, tests the resulting folder, and saves the path mapping. Password and
 Duo prompts run in a real terminal or desktop mount client; the web GUI
 intentionally never receives or stores credentials.
 
+One proposal folder has a different path on each computer that reaches it —
+`/nsls2/data/cms/proposals/2026-3/pass-xxxxxx` on a beamline machine,
+`/mnt/.../cms_remote/2026-3/pass-xxxxxx` through an SSHFS mount, `Z:\cms\...`
+through RaiDrive. pyScattViz recognises a proposal path by its cycle and
+`pass-` folders and the beamline before them, and looks for the same folder on
+the computer it runs on: as typed, under `/nsls2/data` where that is mounted as
+itself, and under every registered mount. A path pasted from an email, a saved
+collection, a recent org, or an org made on another computer therefore works
+on each of them once that computer has its mount registered. A mount of the
+whole file system can be registered once, as `/nsls2/data` → the folder that
+holds `cms/proposals/` (or `cms_remote/`, `smi_remote/` …, as SSHFS mounts are
+often named), instead of once per beamline.
+
 Every example below uses placeholders rather than a real experiment. Substitute
 your own:
 
@@ -801,11 +814,25 @@ paths and plots it. No reduction layout is required — it reads:
 |---|---|
 | Curves | `.csv`, `.txt`, `.dat`, `.chi`, `.xy` |
 | Arrays | `.npz`, `.npy` |
-| Images | `.tif`, `.tiff`, `.png`, `.jpg`, `.jpeg` |
+| Images | `.edf`, `.tif`, `.tiff`, `.png`, `.jpg`, `.jpeg` |
 
 Comment blocks, missing headers, Fit2D `.chi` header blocks, and
 comma/tab/semicolon/whitespace delimiters are all handled. `q_ca`/`iq_ca` and
 `q`/`I` are recognized automatically; any other column can be chosen by name.
+
+**XEUSS2 / XENOCS files:** open **Quick Plot**, choose **One folder**, and enter
+the folder containing the `.edf` / `.dat` pairs. Select `.dat` files under
+**1D curves** or **Stacked map**, and an `.edf` under **2D images**. The DAT
+reader skips the instrument's comment header and recognizes `q(A-1)`, `I(q)`
+and `Sig(q)`; the uncertainty column is retained and can also be selected.
+EDF images use [FabIO](https://fabio.readthedocs.io/en/latest/), installed with
+pyScattViz, and keep their stored pixel values and orientation. Images are
+shown in pixel coordinates; the reader uses the DAT q values as supplied.
+Apply any required calibration in your reduction software before comparing
+q values. **Plotting Studio** also accepts EDF uploads and these DAT tables;
+choose `q(A-1)` as x and `I(q)` as y for a curve.
+In **Data Selection → Files**, leaving **Extensions** empty includes both
+formats. Files remain unopened until selected for plotting.
 
 The three plotting tabs are:
 
@@ -857,7 +884,7 @@ put on *Live*.
 
 | Layout | Reads |
 |---|---|
-| `cms` | A CMS experiment, `experiments/<name>/<folder>/<saxs\|waxs\|maxs…>/{raw,analysis}`, with the sample, spot, angle and scan — and in situ the time, RH and T — read from the frame names |
+| `cms` | A CMS experiment, `experiments/<name>/<folder>/<saxs\|waxs\|maxs…>/{raw,analysis}`, with the sample, spot (`pos`, x and y), angle and scan — and in situ the time, RH and T — read from the frame names |
 | `smi` | An SMI project's `Results/` (`giwaxs`, `gisaxs`, `tsaxs` … with `cir_avg`, `q_image`, `qphi`, `qc`), with the group (the name's first field, `QYu`), sample, angle, spot (x, y, z), energy, WAXS arc, distance and scan read from the frame names, and each reduced frame tied to the raw frames of `user_data/` it was made of |
 | `products` | Any folder with the reduction's product folders (`cir_avg`, `q_image`, `qphi`, `qc`, `stitched`; SMI's `Cir_Avg`, `Stitch_Data` …) at or below it; the names are read by a regular expression you give, e.g. `^(?P<sample>.+?)_(?P<T_C>\d+)C_th(?P<th>[\d.]+)` |
 
@@ -905,7 +932,7 @@ sidebar's **Save**) writes them into it.
 | Page | What it shows |
 |---|---|
 | **Org Overview** | Raw, stitched and reduced frames per folder and detector, how long ago each last changed, the newest QC images, and every sample |
-| **Org Sample** | One sample: its q-image, q–φ map and I(q), every angle of a static sample, any frame of a run |
+| **Org Sample** | One sample: its q-image, q–φ map and I(q), every angle of a static sample, any frame of a run; hot pixels, the exclusion mask and line cuts, as on the explorers |
 | **Org Compare** | Samples at one angle overlaid or as a map, normalised in a q window if wanted; a peak's area, position and width for each, with CSVs |
 | **Org In-situ** | A run as a waterfall against time, RH or T; the cell's readings; any frame; a peak followed along the run |
 
@@ -914,7 +941,15 @@ map, aspect and the q-image's qx–qz or qr–qz axis above the panels, and
 **🎛️ Ranges & colour scaling** with a min and a max for every axis and
 intensity of every panel. A blank box is auto — the axis frames the data, and
 the intensity spans what lies inside the window shown, so narrowing q
-rescales I.
+rescales I. Each of them ends with **💾 Save a panel to disk**: any panel as a
+figure, or its table or arrays, written to
+`<output root>/Org_Sample/<experiment>/` (`Org_Compare`, `Org_In-situ`).
+
+**Org Sample** also has the explorers' **🧹 hot pixels and exclusion mask**
+and **✂️ Line-cuts**. They apply to the frame on screen: its q-image and q–φ
+map are drawn cleaned, the I(q) re-integrated from the cleaned q–φ map is
+drawn beside the reduction's, and a cut is taken on the cleaned map. The
+curves below the frame (every angle, its run) are the reduction's.
 
 An org needs pyDataOrg:
 

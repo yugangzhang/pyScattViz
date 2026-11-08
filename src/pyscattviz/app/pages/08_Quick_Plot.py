@@ -68,7 +68,8 @@ ensure_remembered_folders()
 st.title("⚡ Quick Plot")
 st.caption(
     "Give it full paths — files or folders — and it plots them. Nothing is opened "
-    "until a file is actually selected below."
+    "until a file is actually selected below. For XEUSS data, open .dat files "
+    "under 1D curves and .edf detector frames under 2D images."
 )
 
 st.session_state.setdefault("pyscattviz_path_mappings", load_path_mappings())

@@ -16,7 +16,7 @@ from collections.abc import Iterable
 from datetime import datetime, timezone
 from pathlib import Path
 
-from pyscattviz.data_sources import translate_remote_path
+from pyscattviz.data_sources import resolve_path
 
 __all__ = [
     "collection_file",
@@ -65,7 +65,9 @@ def normalize_paths(paths: Iterable[str | Path], mappings: Iterable[dict] = ()) 
     """Expand, translate, and de-duplicate a list of paths while keeping order.
 
     A pasted ``/nsls2/...`` path is translated through the registered mount
-    mappings, so a path copied from a beamline email works directly.
+    mappings, so a path copied from a beamline email works directly, and a
+    proposal path saved on another machine is found on this one
+    (:func:`~pyscattviz.data_sources.resolve_path`).
     """
 
     mapping_list = list(mappings)
@@ -74,7 +76,7 @@ def normalize_paths(paths: Iterable[str | Path], mappings: Iterable[dict] = ()) 
         text = str(value).strip().strip('"').strip("'")
         if not text or text.startswith("#"):
             continue
-        translated, _mapping = translate_remote_path(text, mapping_list)
+        translated, _mapping = resolve_path(text, mapping_list)
         candidate = str(Path(translated).expanduser())
         if candidate not in result:
             result.append(candidate)

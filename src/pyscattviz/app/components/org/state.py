@@ -265,7 +265,7 @@ def auto_open() -> None:
     target = os.environ.get(store.ORG_ENV, "").strip()
     if not target or not store.has_pydataorg():
         return
-    target = Path(target).expanduser()
+    target = store.here(target)
     if target.is_dir():
         found = store.orgs_in(target)
         target = found[0] if len(found) == 1 else target

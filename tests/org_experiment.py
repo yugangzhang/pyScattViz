@@ -7,6 +7,10 @@ reduction write it, for the Org tests.
                                     one frame not reduced yet, a dead T sensor
     demo_run/3_spincoating/maxs/    one spin: one scan, 5 frames
     demo_run/3_spincoating/spin_D/maxs/raw/   the spin's own raw folder (not a product)
+
+and, apart, a transmission experiment whose spots are named by x and y:
+
+    trans_run/1_Static/saxs/        three spots at one x, one of them measured twice
 """
 
 from __future__ import annotations
@@ -36,6 +40,14 @@ HUMID = [
     ("film_C_humid_70C_2nd", 2, "75.0", "+0.100", "38.000", "70.000", 1002102),
 ]
 SPIN = ("spin_D", "1786.0", "28.800", "0.500", "0.29", 1003176, 5)
+TRANSMISSION = [
+    # sample, x, y, scan: OGang's names, spots in a line along y at one x
+    ("AY_S5_180SC_DBR", "4.800", "0.600", 2310330),
+    ("AY_S5_180SC_DBR", "4.800", "-0.100", 2310332),
+    ("AY_S5_180SC_DBR", "4.800", "-0.700", 2310334),
+    ("AY_S5_180SC_DBR", "4.800", "-0.700", 2310336),  # a repeat
+    ("AY_S5_D300", "9.900", "-0.600", 2310323),
+]
 
 
 def static_name(sample, pos, x, th, scan, *, stitched=True):
@@ -50,6 +62,10 @@ def humid_name(series, idx, elapsed, th, rh, t, scan):
 def spin_name(frame):
     series, start, x, th, exposure, scan, _ = SPIN
     return f"{series}_{start}s_x{x}_th{th}_{exposure}s_{scan}_{frame:06d}_maxs.tiff"
+
+
+def transmission_name(sample, x, y, scan):
+    return f"{sample}_x{x}_y{y}_20.00s_{scan}_000000_saxs.tiff"
 
 
 def _touch(path: Path) -> None:
@@ -117,4 +133,15 @@ def make_experiment(base) -> Path:
         _touch(root / "3_spincoating" / SPIN[0] / "maxs" / "raw" / name)
         _touch(spin / "raw" / name)
         write_products(spin / "analysis", name, 1.0 + frame, qc=frame == 0)
+    return root
+
+
+def make_transmission(base) -> Path:
+    """Write the transmission experiment under *base*; returns ``base/trans_run``."""
+    root = Path(base) / "trans_run"
+    saxs = root / "1_Static" / "saxs"
+    for k, fields in enumerate(TRANSMISSION):
+        name = transmission_name(*fields)
+        _touch(saxs / "raw" / name)
+        write_products(saxs / "analysis", name, 1.0 + k)
     return root

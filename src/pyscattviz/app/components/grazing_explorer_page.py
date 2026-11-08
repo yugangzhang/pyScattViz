@@ -52,6 +52,7 @@ from pyscattviz.app.components.frames import (
     render_frame_picker,
     render_frame_stepper,
 )
+from pyscattviz.app.components.linecuts import cut_bands, cuts_figure, cuts_table
 from pyscattviz.app.components.maskeditor import (
     add_selection_grid,
     render_selection_capture,
@@ -85,9 +86,6 @@ from pyscattviz.app.components.scattering import (
 )
 from pyscattviz.app.components.scattering import (
     axrange as _axrange,
-)
-from pyscattviz.app.components.scattering import (
-    band_profile as _band_profile,
 )
 from pyscattviz.app.components.scattering import (
     curve_style_controls as _curve_style_controls,
@@ -382,7 +380,6 @@ def _preview_frame():
 cleaning = render_cleaning_controls(STATE_PREFIX, work, preview_image=_preview_frame())
 hot = cleaning.hot
 user_mask = cleaning.mask
-despike = hot.enabled
 _drawing = cleaning.drawing
 
 
@@ -713,99 +710,40 @@ if cut_options:
 else:
     st.info("Select q_image or q–φ above to enable line-cuts.")
 
-# Compute the cut profiles and the band rectangles to overlay on the map.
+# Compute the cut profiles and the band rectangles to overlay on the map. A cut
+# is taken on the map as its panel shows it — the reduction's mask, the hot
+# pixels and the exclusion mask applied — so a pixel blanked on the panel does
+# not come back in the cut.
 cut_curves = []  # list of (name, xarr, yarr)
 qimg_shapes, qphi_shapes = [], []
-_band_color = "rgba(255,0,0,0.15)"
-_line_color = "crimson"
 
 if centers:
     if cut_source.startswith("q_image") and sel["has_qimg"] and _qimg_data is not None:
-        qimg, qx, qz, qmask, _ = resolve_qimage(_qimg_data, b_mode)
-        if qimg is not None and despike:
-            qimg = hot.clean(_apply_mask(qimg, qmask), _defect_mask_for("qimg"))
-            qimg = _apply_user_mask(qimg, qx, qz, "qimage")
-            qmask = None
+        qimg, qx, qz, _, _ = cleaning.clean_qimage(sel, b_mode)
         if qimg is not None:
-            for c in centers:
-                if _is_qr:  # band in qz → profile along in-plane axis (qx/qr)
-                    res = _band_profile(qimg, qx, qz, c, width, qmask)
-                    if res:
-                        cut_curves.append((f"qz={c:g}", res[0], res[1]))
-                    qimg_shapes.append(
-                        dict(
-                            type="rect",
-                            xref="x",
-                            yref="y",
-                            x0=float(qx.min()),
-                            x1=float(qx.max()),
-                            y0=c - width / 2,
-                            y1=c + width / 2,
-                            fillcolor=_band_color,
-                            line=dict(color=_line_color, width=1),
-                        )
-                    )
-                else:  # band in in-plane axis → profile along qz
-                    res = _band_profile(qimg, qz, qx, c, width, qmask)
-                    if res:
-                        cut_curves.append((f"{_bx}={c:g}", res[0], res[1]))
-                    qimg_shapes.append(
-                        dict(
-                            type="rect",
-                            xref="x",
-                            yref="y",
-                            y0=float(qz.min()),
-                            y1=float(qz.max()),
-                            x0=c - width / 2,
-                            x1=c + width / 2,
-                            fillcolor=_band_color,
-                            line=dict(color=_line_color, width=1),
-                        )
-                    )
+            # A qz band gives I along the in-plane axis (qx/qr); an in-plane band, I along qz.
+            cut_curves, qimg_shapes = cut_bands(
+                qimg,
+                qx,
+                qz,
+                centers,
+                width,
+                band_on="y" if _is_qr else "x",
+                name="qz" if _is_qr else _bx,
+            )
     elif cut_source.startswith("q–φ") and sel["has_qphi"]:
-        try:
-            q, phi, qphi, pmask = load_qphi(sel["qphi"])
-        except DataReadError as exc:
-            st.error(str(exc))
-            q = phi = qphi = pmask = None
-        # qphi_mask is stored on the raw-detector grid, not (nphi, nq); skip it.
-        pmask = pmask if getattr(pmask, "shape", None) == getattr(qphi, "shape", None) else None
+        q, phi, qphi, _ = cleaning.clean_qphi(sel)
         if qphi is not None:
-            for c in centers:
-                if _is_qcut:  # band in q → profile along phi
-                    res = _band_profile(qphi, phi, q, c, width, pmask)
-                    if res:
-                        cut_curves.append((f"q={c:g}", res[0], res[1]))
-                    qphi_shapes.append(
-                        dict(
-                            type="rect",
-                            xref="x",
-                            yref="y",
-                            y0=float(phi.min()),
-                            y1=float(phi.max()),
-                            x0=c - width / 2,
-                            x1=c + width / 2,
-                            fillcolor=_band_color,
-                            line=dict(color=_line_color, width=1),
-                        )
-                    )
-                else:  # band in phi → profile along q
-                    res = _band_profile(qphi, q, phi, c, width, pmask)
-                    if res:
-                        cut_curves.append((f"φ={c:g}", res[0], res[1]))
-                    qphi_shapes.append(
-                        dict(
-                            type="rect",
-                            xref="x",
-                            yref="y",
-                            x0=float(q.min()),
-                            x1=float(q.max()),
-                            y0=c - width / 2,
-                            y1=c + width / 2,
-                            fillcolor=_band_color,
-                            line=dict(color=_line_color, width=1),
-                        )
-                    )
+            # A q band gives I along φ; a φ band, I along q.
+            cut_curves, qphi_shapes = cut_bands(
+                qphi,
+                q,
+                phi,
+                centers,
+                width,
+                band_on="x" if _is_qcut else "y",
+                name="q" if _is_qcut else "φ",
+            )
 
 # ===========================================================================
 # Selected scattering panels
@@ -1167,36 +1105,20 @@ if centers:
             st.caption("Profile curve style (applied to all cuts)")
             lc_style = _curve_style_controls(f"{STATE_PREFIX}_lc_style", defaults={"width": 2.0})
 
-        import plotly.express as px
-
-        # Auto colour cycle unless the user picked a specific colour.
-        base_colors = px.colors.sample_colorscale(
-            "Turbo", np.linspace(0, 1, max(1, len(cut_curves)))
-        )
-        fig = go.Figure()
-        for (name, xa, ya), col in zip(cut_curves, base_colors):
-            tk = _apply_curve_style(dict(x=xa, y=ya, name=name), lc_style, base_color=col)
-            fig.add_trace(go.Scatter(**tk))
-        fig.update_xaxes(title_text=xlab, range=_axrange(lc_xr[0], lc_xr[1], xlog))
-        fig.update_yaxes(title_text="I (band mean)", range=_axrange(lc_yr[0], lc_yr[1], logiq))
-        _style_1d_axes(fig, xlog, logiq)
-        fig.update_layout(
-            height=420,
-            template="plotly_white",
-            margin=dict(l=60, r=15, t=25, b=50),
-            legend=dict(orientation="h", y=1.05),
+        fig = cuts_figure(
+            cut_curves,
+            xlab,
+            style=lc_style,
+            x_range=lc_xr,
+            y_range=lc_yr,
+            logx=xlog,
+            logy=logiq,
         )
         st.plotly_chart(fig, use_container_width=True)
 
-        # CSV export: outer-join all profiles on their common x-axis.
+        # CSV export: all profiles outer-joined on their common x-axis.
         buf = io.StringIO()
-        frames = []
-        for name, xa, ya in cut_curves:
-            frames.append(pd.DataFrame({xlab: xa, f"I[{name}]": ya}))
-        out = frames[0]
-        for f in frames[1:]:
-            out = out.merge(f, on=xlab, how="outer")
-        out = out.sort_values(xlab)
+        out = cuts_table(cut_curves, xlab)
         out.to_csv(buf, index=False)
         st.download_button(
             "⬇️ Download line-cuts (CSV)",

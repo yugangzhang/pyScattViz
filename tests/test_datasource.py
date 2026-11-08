@@ -21,12 +21,6 @@ EXPLORERS = (
 )
 
 
-@pytest.fixture(autouse=True)
-def isolated_config(tmp_path_factory, monkeypatch):
-    monkeypatch.setenv("PYSCATTVIZ_CONFIG_DIR", str(tmp_path_factory.mktemp("pyscattviz_config")))
-    monkeypatch.setenv("PYSCATTVIZ_OUTPUT_DIR", str(tmp_path_factory.mktemp("pyscattviz_output")))
-
-
 def _result_folder(root: Path, names) -> Path:
     """One mounted drive can hold many proposals; this builds one project."""
 

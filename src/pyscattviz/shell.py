@@ -37,7 +37,7 @@ from pyscattviz.browser import (
     list_directory,
     resolve_browser_path,
 )
-from pyscattviz.data_sources import translate_remote_path
+from pyscattviz.data_sources import resolve_path
 from pyscattviz.datasets import list_collections, load_collection, save_collection
 
 __all__ = ["COMMAND_HELP", "ShellResult", "run_shell_command"]
@@ -205,7 +205,7 @@ def run_shell_command(
         return ShellResult(str(current), error=message, selection=selection)
 
     def resolve(value: str) -> Path:
-        mapped, _mapping = translate_remote_path(value, path_mappings)
+        mapped, _mapping = resolve_path(value, path_mappings)
         return resolve_browser_path(mapped, current)
 
     # -- navigation --------------------------------------------------------

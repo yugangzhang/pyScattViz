@@ -83,7 +83,6 @@ BACKGROUND_RE = re.compile(r"(?:^|_)(?:empty|blank|bkg|background)", re.IGNORECA
 #: each holds.
 COLUMNS = {
     "group": str,
-    "y": float,
     "z": float,
     "E_V": float,
     "energy_eV": float,

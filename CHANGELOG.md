@@ -2,6 +2,67 @@
 
 ## Unreleased
 
+- **XEUSS2 / XENOCS EDF and DAT files open directly.** Quick Plot discovers
+  paired detector images and curves in an ordinary folder. EDF decoding uses
+  FabIO, preserves stored pixel values and orientation, and reports incomplete
+  files. The DAT reader recognizes `q(A-1)`, `I(q)` and `Sig(q)` after the
+  instrument header; Studio uploads now use the same readers and refresh
+  remembered columns and arrays when the data source changes. File search
+  includes every supported extension by default. Images stay in pixel
+  coordinates and supplied q values are unchanged.
+- **A proposal path works on every computer that reaches the proposal.** The
+  same folder is `/nsls2/data/cms/proposals/2026-3/pass-…` on a beamline
+  machine, `/mnt/…/nsls2_romote/cms_remote/2026-3/pass-…` on my server and
+  `Z:\cms\…` on Windows, and a path saved on one was not found on the
+  others: a mapping translated only a path starting with its `/nsls2/…` root,
+  never back again. `data_sources.resolve_path` recognises a proposal path by
+  its cycle, `pass-` folder and beamline, and finds the same folder here — as
+  typed, under `/nsls2/data`, or under a registered mount (one mapping of
+  `/nsls2/data` now covers every beamline, including the `<beamline>_remote`
+  folders of an SSHFS mount). Every place that took a path uses it: the
+  folder boxes, File and Data Selection, pasted paths and collections, the
+  terminal, an org's data folder, *Open an org*, recent orgs and `--org`.
+  File Selection no longer stops a `/nsls2/…` path on a beamline machine,
+  where it is simply there, as "not mounted".
+- **A spot is where the stage was, in x and in y.** OGang's transmission spots
+  are named `_x4.800_y-0.100_`, and the `cms` reader read x only, so three
+  spots in a line along y at one x were taken for one spot measured three
+  times: *Org Sample* offered the second and third as repeats. A CMS name's y
+  is now read (after x only, so a `_y2_` in a sample's name stays in the
+  name), spots are told apart by `pos`, x and y in the sample table and in the
+  spot picker, and a spot's label shows its y. SMI frames had y already; a
+  3 × 3 grid of spots now reads as 9 spots, not 3 spots × 3 repeats.
+- **Org Sample cleans its maps and cuts them, as the explorers do.** The
+  hot-pixel removal, the vote for the pixels that recur (over the folder's
+  frames on that detector), the exclusion mask and drawing a region on a panel
+  apply to the q-image and the q–φ map, and the I(q) re-integrated from the
+  cleaned q–φ map is drawn beside the reduction's. Line cuts on either map
+  draw their bands on it, plot the profiles and download them as CSV.
+- **The Org pages save their figures.** *Org Sample*, *Org Compare* and *Org
+  In-situ* have the explorers' *Save a panel to disk*: any panel as a figure,
+  or its table or arrays, written to `<output root>/Org_Sample/<experiment>/`
+  (`Org_Compare`, `Org_In-situ`), so one beamtime's figures stay together.
+- **Line cuts are taken in one place.** `components/linecuts.py` holds the
+  cut, the bands drawn on the map, the table and the figure, for both
+  explorers and *Org Sample*. The GISAXS/GIWAXS explorer now cuts the map its
+  panel shows, as the transmission explorer does since the entry below: its
+  q–φ cuts were taken on the raw map, so hot pixels and excluded regions
+  blanked on panel C came back in the cut, and its q-image cuts ignored the
+  exclusion mask whenever hot-pixel removal was off.
+- **A saved file is named after the frame on screen.** The save panel kept
+  the file name and subfolder of the first frame it was drawn for, so a figure
+  of the next frame was saved under the first frame's name. Both now follow
+  the frame and the panel, and a name typed by hand is kept while the frame
+  stays the same.
+- **The Org pages no longer stop on a choice that has gone.** A value kept
+  from another folder, sample or run — *last* on Compare after an in-situ
+  folder, five frames along a run of three on In-situ, an angle whose sample
+  count grew while it was measured — raised in Streamlit. Each picker now
+  drops a kept value that is no longer one of its choices.
+- Tests: one fixture in `tests/conftest.py` keeps every test out of
+  `~/.pyscattviz` (and away from `PYSCATTVIZ_ORG`, a password and Ask AI's
+  configuration); the 17 per-file copies are gone. `pytest` passes with no
+  environment variable set and a home folder that cannot be written.
 - Transmission SAXS/WAXS q–φ line cuts now use the same reduction mask,
   hot-pixel cleaning, recurring-defect vote, and user exclusion regions as the
   displayed q–φ map. Previously those pixels disappeared from panel C but

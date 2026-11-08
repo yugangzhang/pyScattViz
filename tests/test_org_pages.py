@@ -6,15 +6,17 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
 import streamlit as st
-from org_experiment import make_experiment, write_products
+from org_experiment import make_experiment, make_transmission, write_products
 from streamlit.testing.v1 import AppTest
 
+from pyscattviz.masking import MaskRegion, MaskSet
 from pyscattviz.org import ask, store
 
 PAGES = Path(__file__).parents[1] / "src" / "pyscattviz" / "app" / "pages"
@@ -25,16 +27,6 @@ needs_pydataorg = pytest.mark.skipif(not has_pydataorg, reason="pyDataOrg not im
 @pytest.fixture(scope="module")
 def experiment(tmp_path_factory):
     return make_experiment(tmp_path_factory.mktemp("pages"))
-
-
-@pytest.fixture(autouse=True)
-def settings(tmp_path, monkeypatch):
-    monkeypatch.setenv("PYSCATTVIZ_CONFIG_DIR", str(tmp_path / "settings"))
-    monkeypatch.setenv("PYSCATTVIZ_OUTPUT_DIR", str(tmp_path / "output"))
-    monkeypatch.setenv(store.ORGS_ENV, str(tmp_path / "orgs"))
-    monkeypatch.delenv(store.ORG_ENV, raising=False)
-    monkeypatch.delenv(ask.PASSWORD_ENV, raising=False)
-    monkeypatch.delenv(ask.ASK_ENV, raising=False)
 
 
 def _page(name: str, experiment=None) -> AppTest:
@@ -64,6 +56,17 @@ def _figure(app: AppTest, key: str) -> dict:
 
 def _button(app: AppTest, label: str):
     return next(b for b in app.button if b.label == label)
+
+
+def _save(app: AppTest, key: str, panel: str, what: str, fmt: str) -> list:
+    """Save *panel* of a page's save panel as *what* in *fmt*; returns the
+    files of that format written under the output root."""
+    app.selectbox(key=f"{key}_panel").set_value(panel).run()
+    app.selectbox(key=f"{key}_save_what").set_value(what).run()
+    app.selectbox(key=f"{key}_save_format").set_value(fmt).run()
+    next(b for b in app.button if b.key == f"{key}_save_save").click().run()
+    _ok(app)
+    return sorted(Path(os.environ["PYSCATTVIZ_OUTPUT_DIR"]).rglob(f"*.{fmt}"))
 
 
 def _stand_in(script: str) -> ask.Backend:
@@ -115,6 +118,23 @@ def test_one_sample_static_and_in_situ(experiment):
     assert len(_charts(app)) == 4
 
 
+def test_one_sample_tells_spots_apart_by_y(tmp_path):
+    app = AppTest.from_file(str(PAGES / "16_Org_Sample.py"), default_timeout=20)
+    app.session_state["svorg_source"] = {
+        "layout": "cms",
+        "root": str(make_transmission(tmp_path)),
+        "options": {},
+    }
+    _ok(app.run())
+    app.selectbox(key="svorg_one_sample").set_value("AY_S5_180SC_DBR").run()
+    spot = _ok(app).selectbox(key="svorg_one_spot")
+    assert spot.options == ["x+4.800 · y-0.700", "x+4.800 · y-0.100", "x+4.800 · y+0.600"]
+    assert app.selectbox(key="svorg_one_repeat").options == ["scan 2310334", "scan 2310336"]
+    spot.set_value(1).run()  # measured once: no repeat to pick
+    assert not [s for s in _ok(app).selectbox if s.key == "svorg_one_repeat"]
+    assert app.caption[0].value.startswith("`AY_S5_180SC_DBR_x4.800_y-0.100_")
+
+
 def test_one_sample_takes_the_explorers_ranges(experiment):
     app = _ok(_page("16_Org_Sample.py", experiment))
     assert _figure(app, "svorg_one_qimg_chart")["layout"]["yaxis"]["scaleanchor"] == "x"
@@ -141,6 +161,62 @@ def test_one_sample_takes_the_explorers_ranges(experiment):
     assert _ok(app).number_input(key="svorg_one_iq_q_lo").value == pytest.approx(0.05)
 
 
+def test_one_sample_cleans_its_maps_and_saves_what_it_shows(experiment):
+    app = _ok(_page("16_Org_Sample.py", experiment))
+    # Hot pixels are on by default, as on the explorers: the curve that
+    # answers to them is re-integrated from the q–φ map, beside the reduction's.
+    names = [t["name"] for t in _figure(app, "svorg_one_iq_chart")["data"]]
+    assert names == ["I(q) · reduction", "I(q) · re-integrated − hot pixels (per frame)"]
+
+    app.session_state["svorg_one_maskset"] = MaskSet(
+        "ring", [MaskRegion("ring", space="qphi", coords=(1.3, 1.5))]
+    )
+    app.run()
+    names = [t["name"] for t in _figure(_ok(app), "svorg_one_iq_chart")["data"]]
+    assert names[1].endswith("hot pixels (per frame), 1 masked region(s)")
+
+    (written,) = _save(app, "svorg_one", "q–φ", "Displayed array", "npz")
+    assert written.parent.relative_to(os.environ["PYSCATTVIZ_OUTPUT_DIR"]) == Path(
+        "Org_Sample", "demo_run"
+    )
+    with np.load(written) as saved:
+        ring = (saved["q"] >= 1.3) & (saved["q"] <= 1.5)
+        assert np.isnan(saved["qphi"][:, ring]).all()
+        assert np.isfinite(saved["qphi"][:, ~ring]).all()
+
+
+def test_one_sample_cuts_its_maps(experiment):
+    app = _ok(_page("16_Org_Sample.py", experiment))
+    assert app.selectbox(key="svorg_one_cut_source").value == "q-image (qx–qz)"
+    app.number_input(key="svorg_one_cut_width_qz").set_value(0.2)
+    app.text_input(key="svorg_one_cut_centers_qz").set_value("1.0").run()
+    shapes = _figure(_ok(app), "svorg_one_qimg_chart")["layout"]["shapes"]
+    assert [(b["y0"], b["y1"]) for b in shapes] == [pytest.approx((0.9, 1.1))]
+    assert [t["name"] for t in _figure(app, "svorg_one_cut_chart")["data"]] == ["qz=1"]
+
+    app.selectbox(key="svorg_one_cut_source").set_value("q–φ map").run()
+    app.selectbox(key="svorg_one_cut_dir_qphi").set_value("φ-cut  (I vs q, fixed φ band)").run()
+    app.number_input(key="svorg_one_cut_width_φ").set_value(20.0)
+    app.text_input(key="svorg_one_cut_centers_φ").set_value("0, 90").run()
+    _ok(app)
+    shapes = _figure(app, "svorg_one_qphi_chart")["layout"]["shapes"]
+    assert [(b["y0"], b["y1"]) for b in shapes] == [(-10.0, 10.0), (80.0, 100.0)]
+    assert "shapes" not in _figure(app, "svorg_one_qimg_chart")["layout"]
+    cuts = _figure(app, "svorg_one_cut_chart")
+    assert [t["name"] for t in cuts["data"]] == ["φ=0", "φ=90"]
+    assert cuts["layout"]["xaxis"]["title"]["text"] == "q (Å⁻¹)"
+
+    (written,) = _save(app, "svorg_one", "Line-cuts", "Plotted data (table)", "csv")
+    assert written.read_text().splitlines()[0] == "q (Å⁻¹),I[φ=0],I[φ=90]"
+
+
+def test_one_sample_draws_regions_for_the_mask(experiment):
+    app = _ok(_page("16_Org_Sample.py", experiment))
+    app.checkbox(key="svorg_one_mask_draw").check().run()
+    assert _figure(_ok(app), "svorg_one_qphi_chart")["layout"]["dragmode"] == "select"
+    assert _figure(app, "svorg_one_qimg_chart")["data"][-1]["name"] == "select grid"
+
+
 def test_compare_and_its_peak(experiment):
     app = _ok(_page("17_Org_Compare.py", experiment))
     app.selectbox(key="svorg_cmp_folder").set_value("1_Static").run()
@@ -149,6 +225,10 @@ def test_compare_and_its_peak(experiment):
     assert chosen.value == ["film_A1", "film_A10"]
     assert len(_charts(app)) == 3
     assert {"svorg_cmp_plo", "svorg_cmp_phi"} <= set(app.session_state.filtered_state)
+    (written,) = _save(app, "svorg_cmp", "Peak", "Plotted data (table)", "csv")
+    assert written.parent.parent.name == "Org_Compare"
+    assert written.name.startswith("1_Static_waxs_temp_th0.1")
+    assert written.read_text().startswith("sample,")
 
 
 def test_in_situ_run_against_rh(experiment):
@@ -164,6 +244,8 @@ def test_in_situ_run_against_rh(experiment):
     app.selectbox(key="svorg_run_folder").set_value("3_spincoating").run()
     assert _ok(app).slider(key="svorg_run_frame").value == 4  # another run: its last
     assert any(c.value.startswith("5 reduced frames · frame 0–4") for c in _ok(app).caption)
+    (written,) = _save(app, "svorg_run", "Waterfall", "Figure", "html")
+    assert written.parent.parent.name == "Org_In-situ" and written.name.startswith("spin_D")
 
 
 def test_look_at_a_folder_without_an_org(experiment):

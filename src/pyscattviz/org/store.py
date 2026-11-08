@@ -183,7 +183,9 @@ def set_source(org, source: Source) -> None:
 
 def data_root(org) -> Optional[Path]:
     """The org's data folder on this machine, or None. A recorded absolute
-    path not found here is translated through the path mappings."""
+    path not found here is looked for through the path mappings, and — for an
+    org made on another machine — as the same proposal folder here
+    (:func:`~pyscattviz.data_sources.resolve_path`)."""
     source = source_of(org)
     if source is None:
         return None
@@ -198,10 +200,19 @@ def data_root(org) -> Optional[Path]:
     return root
 
 
-def _translate(path: str) -> Optional[Path]:
-    from pyscattviz.data_sources import load_path_mappings, translate_remote_path
+def here(path) -> Path:
+    """*path* on this machine: as it is, or — written on another machine —
+    the same proposal file or folder here
+    (:func:`~pyscattviz.data_sources.resolve_path`)."""
+    from pyscattviz.data_sources import resolve_path
 
-    local, mapping = translate_remote_path(path, load_path_mappings())
+    return Path(resolve_path(str(Path(path).expanduser()))[0])
+
+
+def _translate(path: str) -> Optional[Path]:
+    from pyscattviz.data_sources import resolve_path
+
+    local, mapping = resolve_path(path)
     return Path(local) if mapping is not None and Path(local).is_dir() else None
 
 
@@ -308,7 +319,7 @@ def create_org(
 def open_org(store, *, refresh: bool = True):
     """Open the org at *store*; with *refresh*, the frames written since it
     was saved are linked in (not saved)."""
-    store = Path(store).expanduser()
+    store = here(store)
     if not store.is_file():
         raise FileNotFoundError(f"no org at {store}")
     org = _organizer(store)
@@ -343,12 +354,14 @@ def _recent_file() -> Path:
 
 
 def recent() -> List[str]:
-    """Orgs opened here before, newest first, those still there."""
+    """Orgs opened before, newest first, those still there — found on this
+    machine where they were opened through another mount."""
     try:
         found = json.loads(_recent_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
-    return [p for p in found if isinstance(p, str) and Path(p).is_file()][:MAX_RECENT]
+    paths = [str(here(p)) for p in found if isinstance(p, str)]
+    return [p for p in dict.fromkeys(paths) if Path(p).is_file()][:MAX_RECENT]
 
 
 def remember(store) -> None:
@@ -406,6 +419,7 @@ __all__ = [
     "link",
     "create_org",
     "open_org",
+    "here",
     "linked_frames",
     "recent",
     "remember",

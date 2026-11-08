@@ -24,7 +24,7 @@ from pathlib import Path
 import streamlit as st
 
 from pyscattviz.app.state import action_key, prepare_persistent_widget, store_persistent_widget
-from pyscattviz.data_sources import load_path_mappings, translate_remote_path
+from pyscattviz.data_sources import load_path_mappings, resolve_path
 from pyscattviz.discovery import matches_terms, parse_terms
 from pyscattviz.folders import (
     folders_file,
@@ -218,14 +218,15 @@ def render_folder_picker(
     if not typed.strip():
         return ""
 
-    # An original /nsls2 path is what people copy out of an email; translate it
-    # through the registered mounts rather than rejecting it.
-    translated, mapping = translate_remote_path(typed.strip(), mappings)
+    # An original /nsls2 path is what people copy out of an email, and a path
+    # saved on another machine names the same proposal through another mount:
+    # find either here rather than rejecting it.
+    translated, mapping = resolve_path(typed.strip(), mappings)
     resolved = Path(translated).expanduser()
     if resolved.is_dir():
         folder = str(resolved)
         if mapping:
-            host.caption(f"Mapped through `{mapping['remote_root']}`.")
+            host.caption(f"Found here through `{mapping['local_root']}`.")
         st.session_state[ACTIVE_KEY] = folder
         # Remember it every time, not only when it changes: a folder arrived at
         # some other way — a handoff from Data Selection, say — would otherwise

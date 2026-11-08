@@ -9,11 +9,6 @@ APP_DIR = Path(__file__).parents[1] / "src" / "pyscattviz" / "app"
 PAGES_DIR = APP_DIR / "pages"
 
 
-@pytest.fixture(autouse=True)
-def isolated_config(tmp_path_factory, monkeypatch):
-    monkeypatch.setenv("PYSCATTVIZ_CONFIG_DIR", str(tmp_path_factory.mktemp("pyscattviz_config")))
-
-
 @pytest.fixture
 def output_root(tmp_path_factory, monkeypatch):
     folder = tmp_path_factory.mktemp("pyscattviz_output")
@@ -101,6 +96,30 @@ def test_an_explorer_panel_is_written_into_its_own_page_folder(giwaxs, output_ro
     assert len(written) == 1
     # The frame stem keeps its decimal point rather than being cut at the dot.
     assert "th0.1000deg" in written[0].name
+
+
+def test_the_suggested_file_name_follows_the_frame(giwaxs, output_root):
+    """A name kept from the first frame saved the next frame under it."""
+
+    pd.DataFrame({"q_ca": [0.01, 0.05, 0.1], "iq_ca": [90.0, 30.0, 4.0]}).to_csv(
+        giwaxs / "cir_avg" / "Cir_Avg_sampleB_th0.2000deg.tif.csv", index=False
+    )
+    app = AppTest.from_file(str(PAGES_DIR / "05_GIWAXS_Explorer.py"), default_timeout=180)
+    app.session_state["pyscattviz_active_root"] = str(giwaxs)
+    app.run()
+
+    def name_box():
+        return next(i for i in app.text_input if i.key == "pyscattviz_giwaxs_panel_save_name")
+
+    first = open_frame(app, 0)
+    assert name_box().value.startswith(first.split("_th")[0])
+    name_box().set_value("my_name").run()
+    assert name_box().value == "my_name"  # kept while the frame is the same
+
+    second = open_frame(app, 1)
+    assert not app.exception
+    assert second != first
+    assert name_box().value.startswith(second.split("_th")[0])
 
 
 def test_turning_off_the_per_page_subfolder_writes_into_the_root(giwaxs, output_root):

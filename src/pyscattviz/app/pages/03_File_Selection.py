@@ -21,7 +21,7 @@ from pyscattviz.app.state import (
     store_persistent_widget,
 )
 from pyscattviz.browser import list_directory, run_browser_command
-from pyscattviz.data_sources import load_path_mappings, translate_remote_path
+from pyscattviz.data_sources import load_path_mappings, resolve_path
 from pyscattviz.filters import FilterSyntaxError, parse_filename_list
 
 TAB_NAME = "File Selection"
@@ -148,12 +148,14 @@ root_input = st.text_input(
         "after its mount mapping is registered under Data Sources & Mounts."
     ),
 )
-effective_root, active_mapping = translate_remote_path(
+effective_root, active_mapping = resolve_path(
     root_input, st.session_state["pyscattviz_path_mappings"]
 )
 effective_path_available = Path(effective_root).expanduser().is_dir()
 unavailable_mapping = bool(active_mapping and not effective_path_available)
-unmounted_remote = root_input.startswith("/nsls2/") and (not active_mapping or unavailable_mapping)
+# On the beamline's own machines /nsls2 is simply there: only a path that is
+# not found here is a mount still to be made.
+unmounted_remote = root_input.startswith("/nsls2/") and not effective_path_available
 
 if root_input and not unmounted_remote:
     st.session_state["pyscattviz_active_root"] = str(
@@ -161,7 +163,7 @@ if root_input and not unmounted_remote:
     )
     remember_folder(st.session_state["pyscattviz_active_root"])
 if active_mapping and effective_path_available:
-    st.info(f"Remote path mapped through `{active_mapping['remote_root']}` to `{effective_root}`.")
+    st.info(f"Found on this computer as `{effective_root}`.")
 elif unmounted_remote:
     detail = ""
     if unavailable_mapping:

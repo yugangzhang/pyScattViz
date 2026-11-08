@@ -8,7 +8,7 @@ import importlib.util
 import numpy as np
 import pandas as pd
 import pytest
-from org_experiment import make_experiment
+from org_experiment import make_experiment, make_transmission
 
 from pyscattviz.org import cms
 
@@ -76,6 +76,20 @@ def test_parse_heated_run_with_its_reading_before_x():
     assert (cold["sample"], cold["kind"], cold["T_C"]) == ("EA_0.5stitch", "insitu", None)
     spot = cms.parse_frame("AS_2_16_x+0.000_y+0.600_20.00s_2483077_000000_saxs.tiff")
     assert (spot["sample"], spot["kind"], spot["exposure_s"]) == ("AS_2_16", "static", 20.0)
+
+
+def test_parse_y_after_x():
+    m = cms.parse_frame("AY_S5_180SC_DBR_x4.800_y-0.100_20.00s_2310332_000000_saxs.tiff")
+    assert (m["sample"], m["kind"], m["x"], m["y"], m["th"]) == (
+        "AY_S5_180SC_DBR",
+        "static",
+        4.8,
+        -0.1,
+        None,
+    )
+    # A `_y<n>_` before x belongs to the sample's name, not to the stage.
+    named = cms.parse_frame("film_y2_x+0.000_th+0.100_10.00s_1000600_000000_waxs.tiff")
+    assert (named["sample"], named["x"], named["y"]) == ("film_y2", 0.0, None)
 
 
 def test_parse_saxs_and_odd_names():
@@ -170,6 +184,23 @@ def test_sample_table(frames):
     assert np.isnan(spin["spots"])
 
 
+def test_spots_are_told_apart_by_x_and_y(tmp_path):
+    frames = cms.index_experiment(make_transmission(tmp_path))
+    s = cms.sample_table(frames).set_index("sample")
+    assert (s.loc["AY_S5_180SC_DBR", "spots"], s.loc["AY_S5_180SC_DBR", "repeats"]) == (3, 2)
+    assert (s.loc["AY_S5_D300", "spots"], s.loc["AY_S5_D300", "repeats"]) == (1, 1)
+    part = frames[frames["sample"] == "AY_S5_180SC_DBR"]
+    spots = part.drop_duplicates(list(cms.SPOT))[list(cms.SPOT)].to_dict("records")
+    assert sorted(cms.frame_label(spot) for spot in spots) == [
+        "x+4.800 · y+0.600",
+        "x+4.800 · y-0.100",
+        "x+4.800 · y-0.700",
+    ]
+    twice = cms.at_spot(part, {"pos": np.nan, "x": 4.8, "y": -0.7})
+    assert twice["scan"].tolist() == [2310334, 2310336]
+    assert cms.at_spot(part, {"pos": 1, "x": 4.8, "y": -0.7}).empty
+
+
 def test_sample_params_match_the_table(frames):
     params = cms.sample_params(frames[frames["sample"] == "film_A1"])
     assert params["angles"] == "0.08, 0.1" and params["time_s"] is None
@@ -205,6 +236,7 @@ def test_frame_label():
         dict(kind="insitu", index=3, elapsed_s=60.0, frame=0, RH=45.2, T_C=70.0, scan=13)
     )
     assert label == "#3 · 60 s · RH 45.2% · 70.0°C · scan 13"
+    assert cms.frame_label(dict(pos=np.nan, x=np.nan, y=np.nan)) == ""
 
 
 def test_stack_iq_same_and_other_grids():

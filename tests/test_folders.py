@@ -7,8 +7,6 @@ no backticks, no date, a note after a plain double hyphen.
 
 from pathlib import Path
 
-import pytest
-
 from pyscattviz.folders import (
     MAX_RECENT,
     FolderEntry,
@@ -25,12 +23,6 @@ from pyscattviz.folders import (
 )
 
 PAGES_DIR = Path(__file__).parents[1] / "src" / "pyscattviz" / "app" / "pages"
-
-
-@pytest.fixture(autouse=True)
-def isolated_config(tmp_path_factory, monkeypatch):
-    monkeypatch.setenv("PYSCATTVIZ_CONFIG_DIR", str(tmp_path_factory.mktemp("pyscattviz_config")))
-    monkeypatch.setenv("PYSCATTVIZ_OUTPUT_DIR", str(tmp_path_factory.mktemp("pyscattviz_output")))
 
 
 def test_the_file_lives_outside_any_repository():

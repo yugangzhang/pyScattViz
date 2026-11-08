@@ -13,10 +13,12 @@ selected for plotting.
 
 from __future__ import annotations
 
+import io
 import re
 import zipfile
 from collections.abc import Iterable, Sequence
 from pathlib import Path
+from typing import TextIO
 
 import numpy as np
 import pandas as pd
@@ -33,14 +35,16 @@ __all__ = [
     "read_arrays",
     "read_curve",
     "read_image",
+    "read_image_bytes",
     "read_table",
+    "read_table_bytes",
     "short_label",
     "stack_curves",
 ]
 
 CURVE_SUFFIXES = (".csv", ".txt", ".dat", ".chi", ".xy")
 ARRAY_SUFFIXES = (".npz", ".npy")
-IMAGE_SUFFIXES = (".tif", ".tiff", ".png", ".jpg", ".jpeg")
+IMAGE_SUFFIXES = (".tif", ".tiff", ".png", ".jpg", ".jpeg", ".edf")
 
 # Column names the beamline reductions use for q and I(q), in preference order.
 _Q_NAMES = ("q_ca", "q", "qval", "q_a-1", "q(a-1)", "qr", "twotheta", "2theta", "x")
@@ -155,7 +159,9 @@ def _looks_like_axis_names(names: Sequence[str]) -> bool:
     return True
 
 
-def _sniff_layout(path: Path, max_probe: int = 400) -> tuple[str | None, int, list[str] | None]:
+def _sniff_layout(
+    handle: TextIO, filename: str, max_probe: int = 400
+) -> tuple[str | None, int, list[str] | None]:
     """Return ``(delimiter, skiprows, header_names)`` for a text table.
 
     Beamline one-dimensional files are wildly inconsistent: Fit2D ``.chi`` has
@@ -165,15 +171,11 @@ def _sniff_layout(path: Path, max_probe: int = 400) -> tuple[str | None, int, li
     non-numeric line directly above it as the column header.
     """
 
-    try:
-        with path.open("r", encoding="utf-8", errors="replace") as handle:
-            lines = [handle.readline() for _ in range(max_probe)]
-    except OSError as exc:
-        raise DataReadError(f"Could not open {path.name}: {exc}") from exc
-
+    lines = [handle.readline() for _ in range(max_probe)]
+    handle.seek(0)
     lines = [line.rstrip("\r\n") for line in lines if line]
     if not lines:
-        raise DataReadError(f"{path.name} is empty.")
+        raise DataReadError(f"{filename} is empty.")
 
     best: tuple[str | None, int, list[str] | None] | None = None
     for delimiter in (*_DELIMITERS, None):
@@ -201,23 +203,16 @@ def _sniff_layout(path: Path, max_probe: int = 400) -> tuple[str | None, int, li
                 best = layout
             break
     if best is None:
-        raise DataReadError(f"{path.name} has no numeric data columns.")
+        raise DataReadError(f"{filename} has no numeric data columns.")
     return best
 
 
-def read_table(path: str | Path, max_rows: int | None = None) -> pd.DataFrame:
-    """Read a delimited text file into a numeric DataFrame.
-
-    Comment blocks, missing headers, and comma/tab/semicolon/whitespace
-    delimiters are all handled. Columns that hold no numbers are dropped.
-    """
-
-    target = Path(path).expanduser()
-    delimiter, skiprows, header = _sniff_layout(target)
+def _read_table(handle: TextIO, filename: str, max_rows: int | None) -> pd.DataFrame:
+    delimiter, skiprows, header = _sniff_layout(handle, filename)
     separator = r"\s+" if delimiter is None else re.escape(delimiter)
     try:
         table = pd.read_csv(
-            target,
+            handle,
             sep=separator,
             engine="python",
             skiprows=skiprows,
@@ -228,14 +223,36 @@ def read_table(path: str | Path, max_rows: int | None = None) -> pd.DataFrame:
             skip_blank_lines=True,
         )
     except (OSError, UnicodeDecodeError, pd.errors.ParserError, ValueError) as exc:
-        raise DataReadError(f"Could not read {target.name} as a table: {exc}") from exc
+        raise DataReadError(f"Could not read {filename} as a table: {exc}") from exc
 
     if header is None:
         table.columns = [f"column_{index}" for index in range(table.shape[1])]
     numeric = table.apply(pd.to_numeric, errors="coerce").dropna(axis=1, how="all")
     if numeric.empty or numeric.shape[1] < 1:
-        raise DataReadError(f"{target.name} contains no numeric columns.")
+        raise DataReadError(f"{filename} contains no numeric columns.")
     return numeric
+
+
+def read_table(path: str | Path, max_rows: int | None = None) -> pd.DataFrame:
+    """Read a delimited text file into a numeric DataFrame.
+
+    Comment blocks, missing headers, and comma/tab/semicolon/whitespace
+    delimiters are all handled. Columns that hold no numbers are dropped.
+    """
+
+    target = Path(path).expanduser()
+    try:
+        with target.open("r", encoding="utf-8", errors="replace") as handle:
+            return _read_table(handle, target.name, max_rows)
+    except OSError as exc:
+        raise DataReadError(f"Could not read {target.name} as a table: {exc}") from exc
+
+
+def read_table_bytes(payload: bytes, filename: str, max_rows: int | None = None) -> pd.DataFrame:
+    """Read an uploaded table with the same header detection as a local file."""
+
+    with io.StringIO(payload.decode("utf-8", errors="replace")) as handle:
+        return _read_table(handle, Path(filename).name, max_rows)
 
 
 def read_arrays(path: str | Path) -> dict[str, np.ndarray]:
@@ -253,22 +270,66 @@ def read_arrays(path: str | Path) -> dict[str, np.ndarray]:
         raise DataReadError(f"Could not read arrays from {target.name}: {exc}") from exc
 
 
-def read_image(path: str | Path) -> np.ndarray:
-    """Read a detector or QC image as a two-dimensional float array."""
+def _read_image(source: str | io.BytesIO, filename: str) -> np.ndarray:
+    """Decode an image from a path or an upload without changing its pixels."""
 
     from PIL import Image
 
-    target = Path(path).expanduser()
     try:
-        with Image.open(target) as image:
-            array = np.asarray(image, dtype=float)
-    except (OSError, ValueError, Image.DecompressionBombError) as exc:
-        raise DataReadError(f"Could not read {target.name} as an image: {exc}") from exc
-    if array.ndim == 3:
-        array = array[..., :3].mean(axis=2)
+        if Path(filename).suffix.lower() == ".edf":
+            from fabio.edfimage import EdfImage
+            from fabio.fabioutils import BytesIO
+
+            # EDF lazily unpacks through a stream lock supplied by FabIO's
+            # BytesIO, which a standard upload buffer does not provide.
+            edf_source = BytesIO(source.getvalue()) if isinstance(source, io.BytesIO) else source
+            with EdfImage().read(edf_source) as image:
+                array = np.asarray(image.data, dtype=float)
+                # FabIO pads a truncated frame with zeros. Do not show those as
+                # measured data or let them into an exported array.
+                if image.incomplete_file or image.incomplete_data:
+                    raise ValueError("The EDF file is incomplete or truncated.")
+        else:
+            with Image.open(source) as image:
+                array = np.asarray(image, dtype=float)
+            if array.ndim == 3:
+                array = array[..., :3].mean(axis=2)
+    except ImportError as exc:
+        raise DataReadError(
+            f"Reading {filename} requires FabIO. Install it with: python -m pip install fabio"
+        ) from exc
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        IndexError,
+        TypeError,
+        EOFError,
+        Image.DecompressionBombError,
+    ) as exc:
+        raise DataReadError(f"Could not read {filename} as an image: {exc}") from exc
     if array.ndim != 2:
-        raise DataReadError(f"{target.name} is not a two-dimensional image.")
+        raise DataReadError(f"{filename} is not a two-dimensional image.")
     return array
+
+
+def read_image(path: str | Path) -> np.ndarray:
+    """Read a detector or QC image, including EDF, as a 2D float array.
+
+    EDF pixels retain their stored orientation and values, including negative
+    detector-mask values. A multi-frame EDF opens on its first frame. Images
+    use pixel coordinates; reading does not apply a q calibration.
+    """
+
+    target = Path(path).expanduser()
+    return _read_image(str(target), target.name)
+
+
+def read_image_bytes(payload: bytes, filename: str) -> np.ndarray:
+    """Decode an uploaded image with the same reader as a local file."""
+
+    with io.BytesIO(payload) as handle:
+        return _read_image(handle, Path(filename).name)
 
 
 def curve_columns(path: str | Path) -> list[str]:

@@ -11,10 +11,12 @@ passwords, Duo codes, tokens, or private keys.
 - Branch: `main`
 - Current package version: `0.22.0`
 - The Windows launcher `start_windows.bat` was confirmed working by the user.
-- `0.22.0` was written from 2026-10-18 on top of `ef69663` (`0.21.0`) and
-  committed and pushed on 2026-10-21 as `417a658`, `174aa93` and `97e0b86`
-  (`main` = `origin/main`). Confirm with `git status` and
-  `git log -5 --oneline --decorate`.
+- `0.22.0` was committed and pushed as `417a658`, followed by `3eeef56` (the
+  transmission line-cut cleaning). The work after it — x and y spots, Org
+  Sample's cleaning and line cuts, saving from the Org pages, the shared
+  `linecuts.py`, the test isolation — is under *Unreleased* in the changelog
+  and was not yet committed when this file was last updated (2026-10-23).
+  Confirm with `git status` and `git log -5 --oneline --decorate`.
 - The development sandbox leaves 0-byte files where it mounts things over the
   repository (`.bashrc`, `.profile`, `.gitconfig`, `.mcp.json`, `.vscode`,
   `.idea`, `.claude/settings.json` …). `417a658` swept 22 of them in with
@@ -241,6 +243,41 @@ folders hold only AgBH calibration frames, which the default filter hides.
     `<project> · <cycle> · <proposal>`; a group's folder below `Results/`
     (`TSAXS384/Results/UPenn`) is `<project>_<group>`. The run metadata only
     Bluesky holds (Tiled) is left for later, at the user's word — `plan.md`.
+29. A widget value outlives its page (`keep_widget_state`), so every widget
+    whose choices or default depend on what is open must be told when they
+    change. A picker whose choices follow the folder, sample or run calls
+    `coerce_choice` before it is drawn (Streamlit raises on a kept value that
+    is not a choice); a box seeded with a suggestion — the save panel's file
+    name and subfolder — goes through `saving._suggest`, which replaces it
+    when the suggestion changes and leaves it alone otherwise.
+30. A spot is `cms.SPOT = ("pos", "x", "y")`: what the sample table counts as
+    spots and repeats, and what *Org Sample*'s spot picker offers. A CMS name's
+    y is read after its x only. `y` is a frame column of every layout; `z` is
+    what marks an SMI frame for `sample_table`'s position columns.
+31. Line cuts are taken in `components/linecuts.py` and always on the map as
+    its panel shows it (`Cleaning.clean_qimage`/`clean_qphi`), on every page
+    that cuts. The *Org* pages save to `<output root>/<page>/<experiment>/`
+    through `controls.save_panels`.
+32. A path is resolved, not just translated: `data_sources.resolve_path`
+    returns a path as it is when it exists, else through a mapping, else —
+    for a path in an NSLS-II proposal (`<cycle>/pass-<n>`, beamline before
+    it) — the same proposal folder under `/nsls2/data` or a registered mount.
+    Every page and module that takes a path from the user, a saved file or
+    an org goes through it (`store.here` for org files). Machines differ:
+    my server `softbio-titan` reaches NSLS-II through
+    `/mnt/data32/NSLSII_Data/nsls2_romote/<beamline>_remote/`.
+33. Lab-instrument EDF/DAT pairs are opened through **Quick Plot**, without
+    requiring a beamline product-folder layout. EDF is decoded by FabIO;
+    file paths and Studio uploads share that decoder. Stored orientation,
+    negative mask values and intensity are preserved, the first frame is
+    shown for a multi-frame file, and truncated EDFs raise `DataReadError`.
+    Detector coordinates remain pixels. The DAT comment block is skipped;
+    `q(A-1)`, `I(q)` and `Sig(q)` are retained, using the q values supplied.
+    Studio tables use the same header detection as file paths. Readable
+    extension lists come from `dataio`, and an empty extension picker in
+    Data Selection means all readable formats. Studio's remembered x/y columns
+    and array choices must be coerced when changing the source, including a
+    switch from its demos to an uploaded file.
 
 Commit messages are written in my own voice and carry no assistant
 co-author trailer.
@@ -365,6 +402,8 @@ Streamlit layer:
   panel code because they also draw line-cut bands and per-curve styling.
 - `src/pyscattviz/app/components/grazing_explorer_page.py` and
   `transmission_explorer_page.py`: shared renderers with independent profiles.
+- `src/pyscattviz/app/components/linecuts.py`: the line cut (`cut_bands`),
+  its table and its figure, for both explorers and *Org Sample*.
 - `src/pyscattviz/app/pages/14_Org.py` to `19_Ask_AI.py`: make or open an
   org, then Overview, Sample, Compare, In-situ, and Ask AI. They share
   `components/org/state.py` (the open org or folder, `PYSCATTVIZ_ORG`, the
@@ -411,17 +450,40 @@ Tests:
 
 ## Last verification
 
-The `0.22.0` implementation passed, with pyDataOrg importable and
-`PYSCATTVIZ_CONFIG_DIR`/`PYSCATTVIZ_OUTPUT_DIR` pointed at empty folders
-(three `test_app_smoke.py` tests otherwise read `~/.pyscattviz/settings.json`;
-see `plan.md`):
+XEUSS EDF/DAT support passed on 2026-11-07 in the `pyScattering` environment
+(Python 3.9, FabIO 2024.9.0): **707 tests passed**, Ruff checks on the changed
+code passed, and `git diff --check` passed. Synthetic regressions cover both
+EDF byte orders, first-frame handling, negative pixels, malformed/truncated
+files, the DAT uncertainty column, lazy discovery and the real GUI pages.
+All three supplied EDFs (1043 × 981) and all three DATs (827 × 3) loaded from
+paths and upload buffers with identical arrays. Data Selection finds all six
+by default; Quick Plot's three-curve overlay, stacked map and each EDF render
+through `AppTest`. A GUI-exported NPZ matches every original EDF pixel, and
+curve CSV export succeeds. A temporary local Streamlit server was also
+checked in Chromium: selecting the folder, plotting a DAT and opening an EDF
+all work without an exception. Browser screenshots are in the local session
+history artifacts folder; no real data was added to the repository.
+Studio was also checked in Chromium with the real DAT and EDF uploads after
+viewing its demos: the curve, 2D detector map and 3D surface all render. This
+found and fixed stale demo column/array choices; the added regression covers
+all four Studio workspaces when switching to an uploaded file.
+
+The work after `0.22.0` passed on 2026-10-23, with pyDataOrg importable and
+no `PYSCATTVIZ_*` variable set (`tests/conftest.py` points every test at empty
+folders of its own):
 
 ```text
-python -m pytest -q           668 passed, 4 skipped   (2026-10-21, with the smi layout)
+python -m pytest -q           695 passed
 python -m ruff check src tests
 python -m ruff format --check src tests
 git diff --check
 ```
+
+Run again with `HOME` a folder that cannot be written, whose
+`.pyscattviz/settings.json` names an output root that cannot be written either:
+691 passed, 4 skipped (pyDataOrg is installed through the real home's user
+site, so it is not importable there). At `3eeef56` the same run failed the
+three `test_app_smoke.py` tests that read the home settings.
 
 The wheel was last checked at `0.21.0` (`python -m pip wheel . --no-deps`: the
 org package, products.py and pages 14–19 are in it); no file was added to or
@@ -470,6 +532,32 @@ What is still to do, in order, is in [plan.md](plan.md). When an item there is
 done, move its evidence here and take it out of the plan.
 
 ## Closed, with evidence
+
+Closed after `0.22.0` (2026-10-23, not yet committed):
+
+- *Tell spots apart by x and y.* The local copy of OGang's reduced SAXS
+  (`~/Repos/pySAXSAI/results/cms/saxs/2026C1_OGang`, read with `products`)
+  had `AY_S5_180SC_DBR` at x 4.8 and y −0.7, −0.1, +0.6: 1 spot × 3 repeats
+  before, 3 spots × 1 now, and *Org Sample* offers the three by x and y. On
+  the proposal itself (`experiments/OGang`, read on softbio-titan through
+  `/mnt/data32/NSLSII_Data/nsls2_romote/cms_remote/2026-3/pass-321639`):
+  3,089 frames, 313 samples, 44 runs; 3,087 frames carry a y; the 269 static
+  samples hold 480 spots, 157 of them more than one (`DR_quench`: 10 spots
+  along y at x −0.401, one spot × 10 before). An SMI 3 × 3 grid reads as 9
+  spots (`test_a_grid_of_spots_is_told_apart_by_y`).
+- *Save a figure from the Org pages*, *line cuts* and *hot pixels and masks on
+  Org Sample.* Run on the same OGang frames through `AppTest`: cleaning on,
+  q-cuts at 0.02 and 0.04, draw mode, and a figure written to
+  `Org_Sample/2026C1_OGang/`; Compare, In-situ and Overview draw with no
+  error. Both explorers cut real frames through `linecuts.py` (CMS GIWAXS
+  `2026C1_QYu` on the q–φ map and the q-image, transmission SAXS `2026C1_OGang`
+  on the q–φ map). The live GUI was not run.
+- *Isolate every test from the user's own settings*: see *Last verification*.
+- Found on the way and fixed: the Org pages raised on a kept choice that had
+  gone (the three `test_org_pages.py` failures, which were already failing at
+  `417a658`), and the save panel saved a frame under the first frame's name
+  (`test_the_suggested_file_name_follows_the_frame` fails on the old
+  `saving.py`).
 
 Closed on 2026-10-21:
 

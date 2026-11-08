@@ -9,7 +9,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from pyscattviz.app.auth import require_password
-from pyscattviz.app.state import action_key, keep_widget_state
+from pyscattviz.app.state import action_key, coerce_choice, keep_widget_state
 
 keep_widget_state(st.session_state)
 require_password()
@@ -39,12 +39,15 @@ counts = in_folder.groupby(angle)["sample"].nunique()
 values = list(counts.index)
 labels = [("no angle" if v == NO_ANGLE else f"{v:g}") + f" ({counts[v]})" for v in values]
 if len(values) > 1:
+    most = values.index(counts.idxmax())
+    # A label carries its count of samples, which grows while a run is measured.
+    coerce_choice(st.session_state, "svorg_cmp_th", labels, most)
     th = values[
         labels.index(
             c.select_slider(
                 "Incident angle (°) — and how many samples were measured there",
                 labels,
-                value=labels[values.index(counts.idxmax())],
+                value=labels[most],
                 key="svorg_cmp_th",
             )
         )
@@ -83,9 +86,11 @@ if not chosen:
     st.stop()
 
 kind = at[at["sample"].isin(chosen)]["kind"].iloc[0]
+hows = ["newest", "mean of all"] if kind == "static" else ["last", "first", "mean of all"]
+coerce_choice(st.session_state, "svorg_cmp_how", hows)
 how = st.radio(
     "Frames of each sample",
-    ["newest", "mean of all"] if kind == "static" else ["last", "first", "mean of all"],
+    hows,
     horizontal=True,
     key="svorg_cmp_how",
     help="A static sample may have several spots and repeats at one "
@@ -144,48 +149,43 @@ limits = controls.ranges(
 )
 title = " · ".join(t for t in (folder, det, th_text) if t)
 overlay, mapped = st.tabs(["Overlay", "Map"])
+drawn = {}  # what is drawn, to be saved below
 with overlay:
-    st.plotly_chart(
-        figures.curves_figure(
-            lines,
-            logx=show["logx"],
-            logy=show["logy"],
-            offset=lines_shown["offset"],
-            cmap=lines_shown["cmap"],
-            x_range=limits["q"],
-            y_range=limits["I"],
-            width=lines_shown["width"],
-            markers=lines_shown["markers"],
-            legend=lines_shown["legend"],
-            title=title,
-            ylabel="I(q) / ⟨I⟩" if norm else "I(q)",
-            height=show["height"] + 100,
-        ),
-        width="stretch",
-        key="svorg_cmp_overlay_chart",
+    drawn["overlay"] = figures.curves_figure(
+        lines,
+        logx=show["logx"],
+        logy=show["logy"],
+        offset=lines_shown["offset"],
+        cmap=lines_shown["cmap"],
+        x_range=limits["q"],
+        y_range=limits["I"],
+        width=lines_shown["width"],
+        markers=lines_shown["markers"],
+        legend=lines_shown["legend"],
+        title=title,
+        ylabel="I(q) / ⟨I⟩" if norm else "I(q)",
+        height=show["height"] + 100,
     )
+    st.plotly_chart(drawn["overlay"], width="stretch", key="svorg_cmp_overlay_chart")
 with mapped:
     keep = controls.q_window(q0, limits["q"])
-    st.plotly_chart(
-        figures.image_figure(
-            stacked[:, keep],
-            q0[keep],
-            np.arange(len(lines)),
-            "q (Å⁻¹)",
-            "sample",
-            title="I(q), a row per sample",
-            cmap=show["cmap"],
-            log=show["log"],
-            vmin=limits["map_I"][0],
-            vmax=limits["map_I"][1],
-            xlog=show["logx"],
-            height=max(show["height"] - 100, 22 * len(lines) + 120),
-        ).update_yaxes(
-            tickmode="array", tickvals=list(range(len(lines))), ticktext=[n for n, _, _ in lines]
-        ),
-        width="stretch",
-        key="svorg_cmp_map_chart",
+    drawn["map"] = figures.image_figure(
+        stacked[:, keep],
+        q0[keep],
+        np.arange(len(lines)),
+        "q (Å⁻¹)",
+        "sample",
+        title="I(q), a row per sample",
+        cmap=show["cmap"],
+        log=show["log"],
+        vmin=limits["map_I"][0],
+        vmax=limits["map_I"][1],
+        xlog=show["logx"],
+        height=max(show["height"] - 100, 22 * len(lines) + 120),
+    ).update_yaxes(
+        tickmode="array", tickvals=list(range(len(lines))), ticktext=[n for n, _, _ in lines]
     )
+    st.plotly_chart(drawn["map"], width="stretch", key="svorg_cmp_map_chart")
 
 st.dataframe(pd.DataFrame(rows), hide_index=True)
 table = pd.DataFrame(stacked.T, columns=[n for n, _, _ in lines])
@@ -208,7 +208,23 @@ st.caption(
     "position and width — quick numbers to rank samples by, not a fit."
 )
 finite = q0[np.isfinite(q0)]
+panels = {"Overlay": drawn["overlay"], "Map": drawn["map"]}
+tables = {"Overlay": table, "Map": table}
+
+
+def save() -> None:
+    controls.save_panels(
+        "Org Compare",
+        "svorg_cmp",
+        panels,
+        f"{folder}_{det}{suffix}",
+        experiment=state.title(),
+        tables=tables,
+    )
+
+
 if not finite.size:
+    save()
     st.stop()
 a, b, c = st.columns(3)
 p_lo = a.number_input(
@@ -222,13 +238,12 @@ shown = c.selectbox(
 )
 found = analysis.peaks(q0, stacked, p_lo, p_hi)
 found.insert(0, "sample", [n for n, _, _ in lines])
-st.plotly_chart(
-    go.Figure(go.Bar(x=found["sample"], y=found[shown], marker_color="#1f2a44")).update_layout(
-        height=320, template="plotly_white", yaxis_title=shown, margin=dict(l=55, r=10, t=20, b=80)
-    ),
-    width="stretch",
-    key="svorg_cmp_peak_chart",
+drawn["peak"] = go.Figure(
+    go.Bar(x=found["sample"], y=found[shown], marker_color="#1f2a44")
+).update_layout(
+    height=320, template="plotly_white", yaxis_title=shown, margin=dict(l=55, r=10, t=20, b=80)
 )
+st.plotly_chart(drawn["peak"], width="stretch", key="svorg_cmp_peak_chart")
 st.dataframe(found, hide_index=True, width="stretch")
 st.download_button(
     "The peak table (CSV)",
@@ -236,3 +251,5 @@ st.download_button(
     file_name=f"{folder}_{det}{suffix}_peak_{p_lo:g}-{p_hi:g}.csv",
     key=action_key(st.session_state, "svorg_cmp_peak_csv"),
 )
+panels["Peak"], tables["Peak"] = drawn["peak"], found
+save()

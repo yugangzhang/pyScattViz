@@ -162,6 +162,8 @@ STITCHED_DIR = "stitched"
 _TIFF_RE = re.compile(r"\.tiff?$", re.IGNORECASE)
 _DET_RE = re.compile(r"_\d+_\d+_((?:saxs|waxs|maxs)\w*)\.tiff?$", re.IGNORECASE)
 _X_RE = re.compile(r"_x([+-]?\d+(?:\.\d+)?)(?=_)")
+# A transmission spot is often named by both stage positions (`_x4.800_y-0.100_`).
+_Y_RE = re.compile(r"_y([+-]?\d+(?:\.\d+)?)(?=_)")
 _TH_RE = re.compile(r"_th([+-]?\d+(?:\.\d+)?)(?=_)")
 _POS_RE = re.compile(r"_pos(\d+)$")
 # `<series>_<index>_<elapsed>s_x` (humidity, Linkam) or `<series>_<start>s_x`
@@ -170,7 +172,7 @@ _POS_RE = re.compile(r"_pos(\d+)$")
 _INDEXED_RE = re.compile(rf"^(.*?)_(\d+)_(\d+(?:\.\d+)?)s{_READINGS}_x")
 _STARTED_RE = re.compile(rf"^(.*?)_(\d+(?:\.\d+)?)s{_READINGS}_x")
 
-_NUMERIC = ("pos", "x", "th", "exposure_s", "scan", "frame", "index", "elapsed_s", "T_C", "RH")
+_NUMERIC = ("pos", "x", "y", "th", "exposure_s", "scan", "frame", "index", "elapsed_s", "T_C", "RH")
 FRAME_COLUMNS = (
     "folder",
     "det_folder",
@@ -180,6 +182,7 @@ FRAME_COLUMNS = (
     "kind",
     "pos",
     "x",
+    "y",
     "th",
     "exposure_s",
     "scan",
@@ -195,6 +198,11 @@ FRAME_COLUMNS = (
     "qphi",
     "qc",
 )
+
+
+#: What tells two spots of one sample apart: ``_pos<n>``, and where the
+#: stage was (x, and y where the name has it).
+SPOT = ("pos", "x", "y")
 
 
 # ---------------------------------------------------------------------------
@@ -220,7 +228,8 @@ def parse_frame(name: str) -> dict:
     stem = _TIFF_RE.sub("", base)
     meta = parse_insitu_meta(base)
     m_det = _DET_RE.search(base)
-    head = stem.split("_x", 1)[0] if _X_RE.search(stem) else stem
+    m_x = _X_RE.search(stem)
+    head = stem.split("_x", 1)[0] if m_x else stem
 
     indexed, started = _INDEXED_RE.match(stem), _STARTED_RE.match(stem)
     kind = "insitu" if (indexed or started) else "static"
@@ -236,7 +245,9 @@ def parse_frame(name: str) -> dict:
         sample=sample,
         kind=kind,
         pos=pos,
-        x=_float(_X_RE.search(stem)),
+        x=_float(m_x),
+        # Read after x only: a `_y<n>_` before it is part of the sample's name.
+        y=_float(_Y_RE.search(stem, m_x.end())) if m_x else None,
         th=_float(_TH_RE.search(stem)),
         exposure_s=meta.exposure_s,
         scan=meta.uid,
@@ -345,6 +356,7 @@ def sort_frames(frames: pd.DataFrame) -> pd.DataFrame:
         "th",
         "pos",
         "x",
+        "y",
         "index",
         "elapsed_s",
         "scan",
@@ -467,7 +479,7 @@ def _extra_columns(f: pd.DataFrame, groups) -> Dict[str, pd.Series]:
     out = {}
     if "group" in f:
         out["group"] = groups["group"].agg(lambda v: ", ".join(sorted(set(v.dropna()))) or None)
-    if "y" in f:
+    if "z" in f:
         for axis in ("x", "y", "z"):
             out[f"{axis}_um"] = groups[axis].agg(_span_g)
     if "energy_eV" in f:
@@ -531,9 +543,9 @@ def sample_table(frames: pd.DataFrame) -> pd.DataFrame:
     clock = f.groupby(keys, sort=False)["_clock"].agg(["min", "max"])
     out["dets"] = groups["det_folder"].agg(lambda v: ", ".join(sorted(set(v))))
     out["angles"] = groups["th"].agg(_angles)
-    out["spots"] = f.drop_duplicates(keys + ["pos", "x"]).groupby(keys, sort=False).size()
+    out["spots"] = f.drop_duplicates(keys + list(SPOT)).groupby(keys, sort=False).size()
     out["repeats"] = (
-        f.groupby(keys + ["det", "th", "pos", "x"], dropna=False, sort=False)
+        f.groupby(keys + ["det", "th", *SPOT], dropna=False, sort=False)
         .size()
         .groupby(level=[0, 1], sort=False)
         .max()
@@ -567,6 +579,21 @@ def frames_of(
         keep &= frames["det_folder"] == det_folder
     if th is not None:
         keep &= np.isclose(pd.to_numeric(frames["th"], errors="coerce"), th)
+    return frames[keep]
+
+
+def at_spot(frames: pd.DataFrame, spot) -> pd.DataFrame:
+    """The frames taken at *spot* (``{"pos", "x", "y"}``, a row of
+    ``frames[list(SPOT)]``); a field the spot does not have matches a frame
+    without it."""
+    keep = np.ones(len(frames), bool)
+    for key in SPOT:
+        column = pd.to_numeric(frames[key], errors="coerce").to_numpy(float)
+        value = spot.get(key)
+        if value is None or pd.isna(value):
+            keep &= np.isnan(column)
+        else:
+            keep &= np.isclose(column, float(value))
     return frames[keep]
 
 
@@ -628,11 +655,13 @@ def frame_label(row) -> str:
             parts.append(f"pos{int(row['pos'])}")
         if pd.notna(row.get("x")):
             parts.append(f"x{row['x']:+.3f}")
+        if pd.notna(row.get("y")):
+            parts.append(f"y{row['y']:+.3f}")
         if pd.notna(row.get("th")):
             parts.append(f"th{row['th']:.3f}")
     if pd.notna(row.get("scan")):
         parts.append(f"scan {int(row['scan'])}")
-    return " · ".join(parts) or str(row.get("stem"))
+    return " · ".join(parts) or str(row.get("stem") or "")
 
 
 # ---------------------------------------------------------------------------
@@ -860,6 +889,7 @@ def build_organizer(
 __all__ = [
     "PRODUCTS",
     "FRAME_COLUMNS",
+    "SPOT",
     "RUN_AXES",
     "MODALITIES",
     "parse_frame",
@@ -873,6 +903,7 @@ __all__ = [
     "span",
     "sample_table",
     "frames_of",
+    "at_spot",
     "run_time",
     "run_axis",
     "frame_label",

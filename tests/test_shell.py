@@ -8,11 +8,6 @@ from pyscattviz.datasets import load_collection
 from pyscattviz.shell import run_shell_command
 
 
-@pytest.fixture(autouse=True)
-def isolated_config(tmp_path_factory, monkeypatch):
-    monkeypatch.setenv("PYSCATTVIZ_CONFIG_DIR", str(tmp_path_factory.mktemp("pyscattviz_config")))
-
-
 @pytest.fixture
 def tree(tmp_path):
     cir = tmp_path / "giwaxs" / "cir_avg"

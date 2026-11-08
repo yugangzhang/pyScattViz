@@ -143,6 +143,23 @@ def _root_input(host, widget_key: str, label: str, help_text: str) -> None:
         st.rerun()
 
 
+def _suggest(widget_key: str, suggestion: str) -> None:
+    """Put ``suggestion`` in a box when it changes, and leave the box alone
+    while it does not.
+
+    Widget values outlive the page (``keep_widget_state``), so a box seeded
+    once kept its first value: the file name of the first frame stayed in the
+    box when another frame was picked, and that frame was saved under the
+    first one's name. A new suggestion — another frame, another panel —
+    replaces it; a name typed for this one is kept.
+    """
+
+    marker_key = f"{widget_key}__suggested"
+    if st.session_state.get(marker_key) != suggestion:
+        st.session_state[widget_key] = suggestion
+        st.session_state[marker_key] = suggestion
+
+
 def render_output_settings(container=None) -> None:
     """Render the shared output-root controls, usually in a sidebar."""
 
@@ -313,14 +330,11 @@ def render_save_panel(
             controls[3].caption("HTML stays interactive; PNG/SVG/PDF need kaleido.")
 
         name_columns = st.columns([3, 2])
-        file_name = name_columns[0].text_input(
-            "File name (no extension)",
-            value=safe_component(default_name),
-            key=f"{key}_name",
-        )
+        _suggest(f"{key}_name", safe_component(default_name))
+        file_name = name_columns[0].text_input("File name (no extension)", key=f"{key}_name")
+        _suggest(f"{key}_subfolder", subfolder)
         extra = name_columns[1].text_input(
             "Optional subfolder",
-            value=subfolder,
             key=f"{key}_subfolder",
             help="A sample or session name below the page folder.",
         )

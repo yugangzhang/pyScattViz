@@ -24,7 +24,7 @@ from pyscattviz.app.state import (
     set_persistent_value,
     store_persistent_widget,
 )
-from pyscattviz.data_sources import load_path_mappings, translate_remote_path
+from pyscattviz.data_sources import load_path_mappings, resolve_path
 from pyscattviz.datasets import (
     delete_collection,
     list_collections,
@@ -118,7 +118,7 @@ with search_tab:
     raw_roots = [line.strip() for line in roots_text.splitlines() if line.strip()]
     search_roots, missing_roots = [], []
     for value in raw_roots:
-        translated, _mapping = translate_remote_path(value, mappings)
+        translated, _mapping = resolve_path(value, mappings)
         candidate = Path(translated).expanduser()
         (search_roots if candidate.is_dir() else missing_roots).append(str(candidate))
     if missing_roots:
@@ -208,8 +208,9 @@ with search_tab:
             option_columns[3].multiselect(
                 "Extensions",
                 sorted({item for group in DATA_EXTENSIONS.values() for item in group}),
-                default=[".csv", ".npz"],
+                default=[],
                 key="pyscattviz_search_extensions",
+                help="Leave empty to include all supported files, including EDF and DAT.",
             )
         )
 

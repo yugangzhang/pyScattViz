@@ -8,6 +8,39 @@ by choosing from the picker and letting the page rerun.
 
 from __future__ import annotations
 
+import pytest
+
+#: Variables of the user's shell that would change what a page does: an org
+#: opened at start, a password, Ask AI turned on and its models.
+_USER_ENV = (
+    "PYSCATTVIZ_ORG",
+    "PYSCATTVIZ_ORGS",
+    "PYSCATTVIZ_PASSWORD",
+    "PYSCATTVIZ_ASK",
+    "PYSCATTVIZ_AI_DEFAULT",
+    "PYSCATTVIZ_AI_MODEL",
+)
+
+
+@pytest.fixture(autouse=True)
+def isolated_settings(tmp_path_factory, monkeypatch):
+    """Keep every test out of the developer's own settings.
+
+    Without this a page reads ``~/.pyscattviz/settings.json`` and writes its
+    figures to the output root kept there, which fails wherever that folder
+    cannot be written. Settings, saved folders, collections and orgs go to an
+    empty folder instead, figures to another, and Ask AI reads no
+    ``ask.json``. A test that needs one of these elsewhere sets it again.
+    """
+
+    monkeypatch.setenv("PYSCATTVIZ_CONFIG_DIR", str(tmp_path_factory.mktemp("pyscattviz_config")))
+    monkeypatch.setenv("PYSCATTVIZ_OUTPUT_DIR", str(tmp_path_factory.mktemp("pyscattviz_output")))
+    monkeypatch.setenv(
+        "PYSCATTVIZ_ASK_CONFIG", str(tmp_path_factory.mktemp("pyscattviz_ask") / "ask.json")
+    )
+    for name in _USER_ENV:
+        monkeypatch.delenv(name, raising=False)
+
 
 def open_frame(app, index: int = 0, key: str | None = None):
     """Choose a frame on an explorer page and rerun it. Returns the stem."""

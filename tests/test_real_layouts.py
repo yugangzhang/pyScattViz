@@ -24,12 +24,6 @@ PAGES_DIR = Path(__file__).parents[1] / "src" / "pyscattviz" / "app" / "pages"
 FRAME = "AY_S5_D300_x9.900_y-0.600_20.00s_2310323_000000_saxs"
 
 
-@pytest.fixture(autouse=True)
-def isolated_config(tmp_path_factory, monkeypatch):
-    monkeypatch.setenv("PYSCATTVIZ_CONFIG_DIR", str(tmp_path_factory.mktemp("pyscattviz_config")))
-    monkeypatch.setenv("PYSCATTVIZ_OUTPUT_DIR", str(tmp_path_factory.mktemp("pyscattviz_output")))
-
-
 def test_cms_qc_layout_variants_reduce_to_the_frame_stem():
     """CMS writes several QC layouts per frame; all belong to one frame."""
 
