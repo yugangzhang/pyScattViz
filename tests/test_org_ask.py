@@ -127,6 +127,70 @@ def test_the_users_own_models_come_first(monkeypatch, tmp_path):
     assert ask.backends(include_missing=True)[0].key == "codex:m-3"
 
 
+def test_a_model_behind_an_endpoint_is_asked_over_http_without_tools(monkeypatch, tmp_path, frames):
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    seen = []
+
+    class Stand(BaseHTTPRequestHandler):
+        def do_POST(self):  # noqa: N802
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            seen.append((self.path, {k.lower(): v for k, v in self.headers.items()}, body))
+            if (
+                self.headers.get("Authorization") != "Bearer k-9"
+                and self.headers.get("x-api-key") != "k-9"
+            ):
+                reply, code = {"error": {"message": "bad key"}}, 401
+            elif self.path.endswith("/responses"):
+                content = [{"type": "output_text", "text": "From the responses."}]
+                reply, code = {"output": [{"type": "message", "content": content}]}, 200
+            else:
+                reply, code = {"choices": [{"message": {"content": "From the chat."}}]}, 200
+            data = json.dumps(reply).encode()
+            self.send_response(code)
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Stand)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_port}/v1"
+    monkeypatch.setenv("SV_TEST_KEY", "k-9")
+    models = [
+        {"tool": "api", "model": "m-chat", "url": url, "key": "$SV_TEST_KEY", "note": "here"},
+        {"tool": "api", "model": "m-resp", "url": url + "/", "key": "$SV_TEST_KEY",
+         "wire": "responses", "auth": "x-api-key"},
+        {"tool": "api", "model": "m-nokey", "url": url, "key": "$SV_TEST_UNSET"},
+    ]  # fmt: skip
+    (tmp_path / "ask.json").write_text(json.dumps({"models": models}))
+    monkeypatch.setenv(ask.CONFIG_ENV, str(tmp_path / "ask.json"))
+    monkeypatch.delenv(ask.DEFAULT_ENV, raising=False)
+    found = {b.key: b for b in ask.backends(include_missing=True)}
+    chat, resp = found["api:m-chat"], found["api:m-resp"]
+    assert chat.label == "api · m-chat (here)" and resp.note == "127.0.0.1"
+    assert "k-9" not in repr(chat) and not found["api:m-nokey"].available
+    try:
+        answer = ask.ask("How many samples?", frames, backend=chat)
+        assert answer.text == "From the chat." and not answer.error
+        path, headers, body = seen[-1]
+        assert path == "/v1/chat/completions" and body["model"] == "m-chat"
+        assert "How many samples?" in body["messages"][0]["content"]
+        assert ask.ask("Again?", frames, backend=resp).text == "From the responses."
+        assert seen[-1][0] == "/v1/responses" and seen[-1][1].get("x-api-key") == "k-9"
+        monkeypatch.setenv("SV_TEST_KEY", "wrong")
+        bad = ask.ask("?", frames, backend="api:m-chat")
+        assert bad.error.startswith("api · m-chat (here) answered 401") and not bad.text
+    finally:
+        server.shutdown()
+        server.server_close()
+    gone = ask.ask("?", frames, backend=chat, timeout=5)
+    assert "could not be reached" in gone.error
+
+
 # ---------------------------------------------------------------------------
 # Proposing how a folder is read
 # ---------------------------------------------------------------------------

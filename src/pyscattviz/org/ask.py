@@ -13,6 +13,9 @@ configured on the machine it runs on, for the user who runs it
 ``claude``  Claude Code, all tools off
 ``gemini``  Gemini CLI, read-only (plan) mode
 ``ollama``  one backend per local model (``ollama list``), if its server runs
+``api``     a model behind an OpenAI-compatible HTTP(S) endpoint, asked
+            directly (no command-line tool, no tools at all: what a GUI
+            serving others should use), listed in the user's config only
 ==========  ==============================================================
 
 Which models a user is offered is theirs to say, outside the repository, in
@@ -25,7 +28,13 @@ names; :func:`user_config`)::
 
 The models listed come first, the first the default, in place of that
 tool's own default; ``env`` is passed to the tools, ``$NAME`` taken from the
-environment (a key is named, never written).
+environment (a key is named, never written). An ``api`` model also gives
+its endpoint and where its key is (no key for a local server)::
+
+    {"tool": "api", "model": "<a model>", "url": "https://<host>/<…>/v1",
+     "key": "$<VARIABLE THE KEY IS IN>", "note": "<who answers>",
+     "wire": "chat" (POST url/chat/completions) or "responses" (url/responses),
+     "auth": "bearer" (Authorization: Bearer KEY), or the header the key goes in}
 
 **Asking** (:func:`ask`): the org goes to the model as text
 (:func:`context`) — what it is, raw against reduced per folder and
@@ -56,6 +65,9 @@ import shutil
 import subprocess
 import tempfile
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
@@ -98,8 +110,13 @@ class Backend:
     model: str = ""
     available: bool = True
     note: str = ""
-    output: str = "stdout"  # "stdout" | "file"
+    output: str = "stdout"  # "stdout" | "file" | "api"
     env: Dict[str, str] = field(default_factory=dict)
+    #: An ``api`` model: its endpoint, "chat" or "responses", "bearer" or the key's header, the key.
+    url: str = ""
+    wire: str = ""
+    auth: str = "bearer"
+    secret: str = field(default="", repr=False, compare=False)
 
     @property
     def label(self) -> str:
@@ -229,6 +246,29 @@ def _gemini(model: str = "", note: str = "") -> Backend:
     )
 
 
+def _api(entry: Mapping) -> Backend:
+    """A model behind an OpenAI-compatible endpoint (see the module's docstring)."""
+    model, url = str(entry.get("model", "")), str(entry.get("url", "")).rstrip("/")
+    key = os.path.expandvars(str(entry.get("key", "")))
+    wire = "responses" if entry.get("wire") == "responses" else "chat"
+    auth = str(entry.get("auth") or "bearer")
+    auth = auth if re.fullmatch(r"[A-Za-z][A-Za-z0-9-]{0,63}", auth) else "bearer"
+    known = "$" not in key
+    return Backend(
+        f"api:{model}",
+        "api",
+        (),
+        model=model,
+        available=bool(model and url.startswith(("https://", "http://")) and known),
+        note=str(entry.get("note", "")) or (urllib.parse.urlsplit(url).hostname or ""),
+        output="api",
+        url=url,
+        wire=wire,
+        auth=auth,
+        secret=key if known else "",
+    )
+
+
 _TOOLS = {"codex": _codex, "claude": _claude, "gemini": _gemini}
 
 
@@ -236,9 +276,14 @@ def _configured(config: Mapping) -> List[Backend]:
     """The models the user listed, as backends."""
     out = []
     for entry in config.get("models") or []:
-        if not isinstance(entry, Mapping) or entry.get("tool") not in _TOOLS:
+        if not isinstance(entry, Mapping):
             continue
-        out.append(_TOOLS[entry["tool"]](str(entry.get("model", "")), str(entry.get("note", ""))))
+        if entry.get("tool") == "api":
+            out.append(_api(entry))
+        elif entry.get("tool") in _TOOLS:
+            out.append(
+                _TOOLS[entry["tool"]](str(entry.get("model", "")), str(entry.get("note", "")))
+            )
     return out
 
 
@@ -307,9 +352,78 @@ def _shown(text: str, *paths: str) -> str:
     return text
 
 
+def _said(doc, wire: str) -> str:
+    """The answer's text in an endpoint's reply."""
+    if not isinstance(doc, dict):
+        return ""
+    if wire == "responses":
+        if isinstance(doc.get("output_text"), str):
+            return doc["output_text"]
+        return "\n".join(
+            str(part.get("text", ""))
+            for item in doc.get("output") or []
+            if isinstance(item, dict) and item.get("type") == "message"
+            for part in item.get("content") or []
+            if isinstance(part, dict) and part.get("type") in ("output_text", "text")
+        )
+    choices = doc.get("choices") or [{}]
+    content = (
+        (choices[0].get("message") or {}).get("content") if isinstance(choices[0], dict) else ""
+    )
+    if isinstance(content, list):
+        return "\n".join(str(p.get("text", "")) for p in content if isinstance(p, dict))
+    return str(content or "")
+
+
+def _post(backend: Backend, text: str, timeout: float) -> Tuple[str, str]:
+    """(answer, error) from an ``api`` model; its key is never in either."""
+    if backend.wire == "responses":
+        url, body = backend.url + "/responses", {"model": backend.model, "input": text}
+    else:
+        url, body = backend.url + "/chat/completions", {
+            "model": backend.model,
+            "messages": [{"role": "user", "content": text}],
+        }
+    headers = {"Content-Type": "application/json"}
+    if backend.secret:
+        headers.update(
+            {"Authorization": f"Bearer {backend.secret}"}
+            if backend.auth.lower() == "bearer"
+            else {backend.auth: backend.secret}
+        )
+    request = urllib.request.Request(
+        url, data=json.dumps(body).encode("utf-8"), headers=headers, method="POST"
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as reply:
+            doc = json.loads(reply.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        try:
+            said = json.loads(error.read().decode("utf-8", "replace"))
+            said = said[0] if isinstance(said, list) and said else said
+            detail = (said.get("error") or {}).get("message", "") if isinstance(said, dict) else ""
+        except (ValueError, AttributeError, OSError):
+            detail = ""
+        detail = str(detail).replace(backend.secret, "…") if backend.secret else str(detail)
+        return "", f"{backend.label} answered {error.code} {error.reason}" + (
+            f": {detail[:300]}" if detail else ""
+        )
+    except (urllib.error.URLError, OSError) as error:
+        return "", f"{backend.label} could not be reached: {getattr(error, 'reason', error)}"
+    except ValueError:
+        return "", f"{backend.label} did not answer in JSON."
+    found = _said(doc, backend.wire).strip()
+    return found, "" if found else f"{backend.label} gave an empty answer."
+
+
 def _run(chosen: Backend, full: str, timeout: float) -> Tuple[str, str, float]:
     """``(answer, error, seconds)`` of *chosen* given the prompt *full*, run
-    in an empty temporary folder. Never raises."""
+    in an empty temporary folder (an ``api`` model: posted to its endpoint).
+    Never raises."""
+    if chosen.output == "api":
+        start = time.monotonic()
+        text, error = _post(chosen, full, timeout)
+        return text, error, time.monotonic() - start
     with tempfile.TemporaryDirectory(prefix="pyscattviz-ask-") as tmp:
         work = Path(tmp) / "work"
         work.mkdir()
