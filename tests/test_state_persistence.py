@@ -29,6 +29,9 @@ WIDGETS = (
     "multiselect",
     "toggle",
 )
+# A verbatim copy of the GUI hub's module (run_ports/gui_presence.py): its sign-in
+# form is drawn only until you sign in, and the typed name and password must not be kept.
+NOT_KEPT = {"gui_presence.py"}
 
 
 def test_keeping_state_reassigns_every_key():
@@ -107,7 +110,11 @@ def _unkeyed_widgets(path: Path):
     return found
 
 
-@pytest.mark.parametrize("path", sorted(APP_DIR.rglob("*.py")), ids=lambda item: item.name)
+@pytest.mark.parametrize(
+    "path",
+    sorted(path for path in APP_DIR.rglob("*.py") if path.name not in NOT_KEPT),
+    ids=lambda item: item.name,
+)
 def test_every_input_widget_has_a_key(path):
     """A widget without a key has no session-state entry to preserve."""
 

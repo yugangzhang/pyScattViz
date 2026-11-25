@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Signing in says who you are, and the sidebar shows who else is on.** The
+  sign-in asks for your name and the password (your name only when the server
+  has no password). Every page's sidebar lists the people on this server,
+  **👥 On now**, refreshed every minute, with a **Sign out** button; a reload
+  keeps the sign-in (a cookie tied to the password, so a new password signs
+  everyone out). The list is also written to `$GUIHUB_PRESENCE/<port>.json`
+  for a GUI hub (`app/gui_presence.py`, a copy of the hub's module).
 - **XEUSS2 / XENOCS EDF and DAT files open directly.** Quick Plot discovers
   paired detector images and curves in an ordinary folder. EDF decoding uses
   FabIO, preserves stored pixel values and orientation, and reports incomplete

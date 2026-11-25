@@ -358,7 +358,7 @@ def test_ask_answers_from_the_org(experiment, monkeypatch):
 def test_ask_is_off_on_a_password_protected_server(experiment, monkeypatch):
     monkeypatch.setenv(ask.PASSWORD_ENV, "secret")
     app = AppTest.from_file(str(PAGES / "19_Ask_AI.py"), default_timeout=20)
-    app.session_state["pyscattviz_authenticated"] = True
+    app.session_state["_gp_name"] = "Tester"  # signed in
     app.session_state["svorg_source"] = {"layout": "cms", "root": str(experiment), "options": {}}
     app.run()
     assert not app.chat_input

@@ -1,4 +1,4 @@
-"""An optional password in front of every page.
+"""Your name, and an optional password, in front of every page.
 
 On a laptop nothing else can reach the server, so there is nothing to protect
 and no password is asked for. On a shared beamline workstation anybody logged
@@ -9,16 +9,32 @@ in to the same machine can open ``localhost:<port>``, and with ``--address
 
 The launcher hands it to Streamlit through ``PYSCATTVIZ_PASSWORD`` rather than
 on the command line, so it never appears in ``ps`` for the server process.
-When the variable is unset or empty, :func:`require_password` does nothing.
+
+Signing in also says who you are: the form asks for your name (and only that
+when no password is set), and the sidebar of every page lists who else is on
+this server, "👥 On now", with a Sign out button (:mod:`.gui_presence`, the
+convention every GUI behind the GUI hub follows). A sign-in survives a page
+reload through a cookie tied to the password.
 """
 
 from __future__ import annotations
 
 import hmac
 import os
+import re
+import sys
+from pathlib import Path
+
+from pyscattviz.app import gui_presence
+from pyscattviz.app.state import register_widget_suffix
 
 PASSWORD_ENV = "PYSCATTVIZ_PASSWORD"
-AUTH_KEY = "pyscattviz_authenticated"
+APP = "pyScattViz"
+
+# The sign-in's submit button and the Sign out button refuse keep_widget_state's
+# reassignment, as every button does.
+register_widget_suffix("_gp_signin-Sign in")
+register_widget_suffix("_gp_out")
 
 
 def configured_password() -> str:
@@ -33,40 +49,22 @@ def password_matches(attempt: str, password: str) -> bool:
     return hmac.compare_digest(str(attempt).encode("utf-8"), str(password).encode("utf-8"))
 
 
-def require_password() -> None:
-    """Stop the page here until this browser session has given the password.
+def page_title(script: str) -> str:
+    """The name a page goes by in the sidebar: ``08_Quick_Plot.py`` is *Quick Plot*."""
 
-    Call it straight after ``keep_widget_state`` on every page. The flag lives
-    in session state, so one sign-in covers every page until the browser tab is
-    reloaded.
+    return re.sub(r"^\d+_", "", Path(script).stem).replace("_", " ")
+
+
+def require_password(page: str = "") -> None:
+    """Stop the page here until this browser has signed in, then list who is on.
+
+    Call it straight after ``keep_widget_state`` on every page. It asks for
+    your name and the password (the name only when no password is set); one
+    sign-in covers every page, and a reload keeps it. *page* is the page's name
+    in the list of who is on; by default the calling page's.
     """
 
-    password = configured_password()
-    if not password:
-        return
-
-    import streamlit as st
-
-    from pyscattviz.app.state import action_key
-
-    if st.session_state.get(AUTH_KEY):
-        return
-
-    st.title("🔒 pyScattViz")
-    # Registered as action keys so keep_widget_state leaves them alone: a submit
-    # button refuses reassignment, and the typed password should not be kept.
-    with st.form("pyscattviz_login"):
-        attempt = st.text_input(
-            "Password",
-            type="password",
-            key=action_key(st.session_state, "pyscattviz_login_password"),
-        )
-        submitted = st.form_submit_button(
-            "Sign in", key=action_key(st.session_state, "pyscattviz_login_submit")
-        )
-    if submitted:
-        if password_matches(attempt, password):
-            st.session_state[AUTH_KEY] = True
-            st.rerun()
-        st.error("Wrong password.")
-    st.stop()
+    gui_presence.signin(APP, configured_password(), title="🔒 pyScattViz")
+    if not page:
+        page = page_title(sys._getframe(1).f_globals.get("__file__") or "Home")
+    gui_presence.who_is_on(APP, page=page)

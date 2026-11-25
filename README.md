@@ -312,8 +312,9 @@ that environment behind a password, without creating `.venv`:
 ./run 5649                    # no password; warns if reachable from the network
 ```
 
-Open `http://<workstation>:5649` and enter the password once; it covers every
-page until the browser tab is reloaded. The launcher uses `python` (or
+Open `http://<workstation>:5649` and enter your name and the password once; it
+covers every page, and a reload keeps it. The sidebar of every page shows who
+else is on this server (**👥 On now**) and a **Sign out** button. The launcher uses `python` (or
 `python3`) from your `PATH`, so it runs in your active conda or virtual
 environment on any workstation:
 
@@ -332,8 +333,9 @@ Options after the positional ones go to `pyscattviz` as they are:
 
 The same password works with any launcher: `pyscattviz --password asdf`, or set
 `PYSCATTVIZ_PASSWORD` before starting. It reaches the server through the
-environment, so it does not appear in `ps`. With no password set, nothing is
-asked for and the application behaves exactly as before.
+environment, so it does not appear in `ps`. With no password set, only your
+name is asked for. Who is on is written to `$GUIHUB_PRESENCE/<port>.json`
+(default `~/.local/state/guihub/presence`), where a GUI hub can read it.
 
 Two things to know:
 

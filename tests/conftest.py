@@ -38,8 +38,20 @@ def isolated_settings(tmp_path_factory, monkeypatch):
     monkeypatch.setenv(
         "PYSCATTVIZ_ASK_CONFIG", str(tmp_path_factory.mktemp("pyscattviz_ask") / "ask.json")
     )
+    # Who is on a page goes to an empty folder, never to the GUI hub's.
+    monkeypatch.setenv("GUIHUB_PRESENCE", str(tmp_path_factory.mktemp("presence")))
     for name in _USER_ENV:
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def signed_in(monkeypatch):
+    """Every page opens signed in, as "Tester": the sign-in has its own tests
+    (test_auth.py, which turns this off)."""
+
+    from pyscattviz.app import gui_presence
+
+    monkeypatch.setattr(gui_presence, "me", lambda: "Tester")
 
 
 def open_frame(app, index: int = 0, key: str | None = None):
