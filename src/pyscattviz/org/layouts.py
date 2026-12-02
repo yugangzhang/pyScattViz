@@ -600,9 +600,11 @@ def _files_frames(root: Path, home: Path, options: Mapping) -> pd.DataFrame:
         if column is not None:
             paths.setdefault(stem_of(name), {}).setdefault(column, str(home / name))
     frame = _read_stems(paths, options)
-    tokens = frame.pop("det_token")
-    dets = [det_folder or (t if isinstance(t, str) else home.name) for t in tokens]
-    frame.insert(0, "det", [cms._detector(d) for d in dets])
+    tokens = [t if isinstance(t, str) else None for t in frame.pop("det_token")]
+    dets = [det_folder or t or home.name for t in tokens]
+    # The detector is what the name says (``maxs`` in ``WAXSData/``), so that
+    # one detector is called the same in every org; else the folder's.
+    frame.insert(0, "det", [cms._detector(t or d) for t, d in zip(tokens, dets)])
     frame.insert(0, "det_folder", dets)
     frame.insert(0, "folder", folder)
     return frame

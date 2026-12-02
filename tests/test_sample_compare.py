@@ -83,6 +83,23 @@ def test_curves_of_a_run_are_labelled_by_their_time_and_kept_apart():
     assert list(samplecompare.curve_labels(same).values()) == ["scan 7", "scan 7 (2)"]
 
 
+def test_the_samples_of_several_orgs_are_told_apart_by_their_org():
+    one = pd.DataFrame(
+        {"folder": ["a", "a", "b"], "sample": ["s1", "s2", "s2"], "stem": list("xyz")}
+    )
+    two = pd.DataFrame({"folder": ["c"], "sample": ["s1"], "stem": ["w"]})
+    table = samplecompare.across([("Run", one), ("Other", two), ("Run", two), ("Empty", None)])
+    assert table["sample"].tolist() == [
+        "Run ▸ s1",
+        "Run ▸ a ▸ s2",  # in two folders of one org: the folder says which
+        "Run ▸ b ▸ s2",
+        "Other ▸ s1",
+        "Run (2) ▸ s1",  # another org of the same name
+    ]
+    assert table["org"].tolist() == ["Run", "Run", "Run", "Other", "Run (2)"]
+    assert samplecompare.across([]).empty
+
+
 def test_normalising_divides_by_the_mean_in_the_window():
     q = np.linspace(0.1, 1.0, 10)
     iq = 2 * np.ones_like(q)

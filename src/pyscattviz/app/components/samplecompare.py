@@ -8,8 +8,9 @@ them. Everything picked is drawn on one plot.
 
 It works on a frame table (:data:`pyscattviz.org.cms.FRAME_COLUMNS`; at
 least ``sample``, ``stem`` and ``cir``), so the Org pages and *File
-Selection* share it: an org's frames, or the names of the files found in a
-folder (:func:`frames_from_files`).
+Selection* share it: an org's frames, the frames of several orgs
+(:func:`across`), or the names of the files found in a folder
+(:func:`frames_from_files`).
 
 Widget keys start with the caller's *key*. Every pick is a widget value, so
 it is kept when you go to another page and come back.
@@ -18,7 +19,7 @@ it is kept when you go to another page and come back.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -53,6 +54,36 @@ def frames_from_files(stems: Sequence[str], paths: Sequence[str], **columns) -> 
     for name, value in columns.items():
         table[name] = value
     return table
+
+
+#: Between an org's name and its sample's, in a sample compared across orgs.
+ACROSS_SEP = " ▸ "
+
+
+def across(parts: Sequence[Tuple[str, pd.DataFrame]]) -> pd.DataFrame:
+    """The frames of several orgs as one table, to compare their samples:
+    *parts* are ``(org name, frames)``. Each sample is named
+    ``<org> ▸ <sample>`` — ``<org> ▸ <folder> ▸ <sample>`` where one org has
+    it in more than one folder — and the org is in ``org``. Two orgs of one
+    name are told apart as ``<name> (2)``."""
+    tables, seen = [], {}
+    for name, frames in parts:
+        if frames is None or frames.empty:
+            continue
+        seen[name] = seen.get(name, 0) + 1
+        label = name if seen[name] == 1 else f"{name} ({seen[name]})"
+        table = frames.copy()
+        places = table.groupby("sample")["folder"].nunique()
+        twice = set(places[places > 1].index)
+        table["sample"] = [
+            ACROSS_SEP.join([label, str(folder), sample] if sample in twice else [label, sample])
+            for sample, folder in zip(table["sample"], table["folder"])
+        ]
+        table["org"] = label
+        tables.append(table)
+    if not tables:
+        return pd.DataFrame(columns=[*cms.FRAME_COLUMNS, "org"])
+    return pd.concat(tables, ignore_index=True)
 
 
 def newest_sample(frames: pd.DataFrame) -> Optional[str]:
@@ -302,6 +333,8 @@ def compare_samples(
 
 
 __all__ = [
+    "ACROSS_SEP",
+    "across",
     "frames_from_files",
     "newest_sample",
     "in_order",

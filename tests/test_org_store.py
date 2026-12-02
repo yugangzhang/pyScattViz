@@ -81,7 +81,7 @@ def test_folders_of_copied_product_files(tmp_path):
     assert set(frames["folder"]) == {"Results/DR_run/G1"}
     assert set(zip(frames["det_folder"], frames["det"])) == {
         ("SAXSData", "saxs"),
-        ("WAXSData", "waxs"),
+        ("WAXSData", "maxs"),  # the names say which detector: maxs
     }
     samples = cms.sample_table(frames).set_index("sample")
     assert sorted(samples.index) == [

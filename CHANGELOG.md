@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Org Compare: Across orgs.** A third tab compares the samples of several
+  orgs on one plot: the open org with any org kept beside it or opened
+  before. Each sample is listed as `<org> ▸ <sample>` (with its folder where
+  one org has it in two), then its curves are picked as on *Pick curves per
+  sample*. The detector is the one the frame names say, so `maxs` frames in a
+  `WAXSData/` folder and in a `maxs/` folder are compared as one. The tabs now
+  sit above the folder and detector choice, which only the first two use.
 - **Org reads folders of copied product files** (layout `files`, *Product
   files*). `Cir_Avg_<frame>.csv` (and `qimg_`, `qphi_`, `qc_` files) sitting
   right in a folder — copied out of `analysis/` into

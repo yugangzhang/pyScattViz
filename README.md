@@ -937,7 +937,7 @@ sidebar's **Save**) writes them into it.
 |---|---|
 | **Org Overview** | Raw, stitched and reduced frames per folder and detector, how long ago each last changed, the newest QC images, and every sample |
 | **Org Sample** | One sample: its q-image, q–φ map and I(q), every angle of a static sample, any frame of a run; hot pixels, the exclusion mask and line cuts, as on the explorers |
-| **Org Compare** | *One curve per sample*: samples at one angle overlaid or as a map, normalised in a q window if wanted; a peak's area, position and width for each, with CSVs. *Pick curves per sample*: choose the samples, then any curves of each (or *n* evenly spaced), all on one plot |
+| **Org Compare** | *One curve per sample*: samples at one angle overlaid or as a map, normalised in a q window if wanted; a peak's area, position and width for each, with CSVs. *Pick curves per sample*: choose the samples, then any curves of each (or *n* evenly spaced), all on one plot. *Across orgs*: the same with the samples of other orgs beside the open one's — the orgs kept beside it and those opened before, each sample shown as `<org> ▸ <sample>`, one detector as the frame names call it (`saxs`, `maxs` …) |
 | **Org In-situ** | A run as a waterfall against time, RH or T; the cell's readings; any frame; a peak followed along the run |
 
 Sample, Compare and In-situ have the explorers' plot controls: log axes, colour

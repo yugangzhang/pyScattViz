@@ -1,10 +1,13 @@
-"""Compare samples of the open org.
+"""Compare samples of the open org — or of several orgs.
 
-Two tabs: *One curve per sample* — I(q) of many samples at one angle,
+Three tabs: *One curve per sample* — I(q) of many samples at one angle,
 overlaid and as a map, and the peak in a q window of each; *Pick curves per
-sample* — choose the samples, then any curves of each, on one plot."""
+sample* — choose the samples, then any curves of each, on one plot; *Across
+orgs* — the same, with the samples of other orgs beside the open one's."""
 
 from __future__ import annotations
+
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -22,12 +25,86 @@ require_password()
 from pyscattviz.app.components import samplecompare  # noqa: E402
 from pyscattviz.app.components.org import controls, figures, state  # noqa: E402
 from pyscattviz.app.components.tabs import remembered_tabs  # noqa: E402
-from pyscattviz.org import analysis, cms  # noqa: E402
+from pyscattviz.org import analysis, cms, store  # noqa: E402
 
 state.on_page()
 state.require_source()
 
 NO_ANGLE = -999.0
+#: The open org (or folder) among the orgs compared on *Across orgs*.
+OPEN = "(the open org)"
+
+
+def across_orgs() -> None:
+    """Samples of several orgs on one plot: the open one and any others."""
+    others = state.other_orgs()
+    names = {OPEN: f"{state.title()} (open)"}
+    for path in others:
+        found = store.summary(path)
+        label = found["name"] if found else Path(path).stem
+        if label in names.values():
+            label = f"{label} ({state.shown(path)})"
+        names[path] = label
+    options = [OPEN, *others]
+    key = "svorg_across_orgs"
+    coerce_choices(st.session_state, key, options)
+    chosen = st.multiselect(
+        f"Orgs ({len(options)})",
+        options,
+        default=None if key in st.session_state else [OPEN],
+        format_func=names.get,
+        key=key,
+        placeholder="Choose the orgs to compare",
+        help="The open org, the orgs kept beside it and those opened before. "
+        "Their samples are listed as <org> ▸ <sample>.",
+    )
+    if not others:
+        st.caption(
+            "No other org found: one kept beside the open org, or opened here before, is offered."
+        )
+    if not chosen:
+        st.info("Choose one or more orgs above.")
+        return
+    parts = [
+        (state.title(), state.frames()) if item == OPEN else state.org_frames(item)
+        for item in chosen
+    ]
+    # An org's short name in its samples' names: `run`, not `run · 2026-3 · pass-…`.
+    together = samplecompare.across([(name.split(" · ")[0], f) for name, f in parts])
+    together = together[together["cir"].map(lambda p: isinstance(p, str) and bool(p))]
+    if together.empty:
+        st.info("No I(q) in these orgs.")
+        return
+    dets = sorted(str(d) for d in together["det"].dropna().unique())
+    coerce_choice(st.session_state, "svorg_across_det", dets)
+    det = st.radio(
+        "Detector",
+        dets,
+        horizontal=True,
+        key="svorg_across_det",
+        help="As the frames' names say (saxs, waxs, maxs …), so one detector is "
+        "the same in every org whatever its folder is called.",
+    )
+    in_det = together[together["det"] == det]
+    counts = in_det.groupby("org", sort=False)["sample"].nunique()
+    st.caption(" · ".join(f"{org}: {n} samples" for org, n in counts.items()))
+    picked = samplecompare.compare_samples(
+        in_det,
+        "svorg_across",
+        scope=det,
+        title=f"{det} · {len(counts)} orgs" if len(counts) > 1 else f"{counts.index[0]} · {det}",
+        logx=det.lower().startswith("saxs"),
+    )
+    if picked is not None:
+        controls.save_panels(
+            "Org Compare",
+            "svorg_across",
+            {"Across orgs": picked["figure"]},
+            f"across_orgs_{det}",
+            experiment=state.title(),
+            tables={"Across orgs": picked["curves"]},
+        )
+
 
 st.title("📈 Compare samples")
 frames = state.frames()
@@ -36,19 +113,24 @@ if frames.empty:
     st.info("No I(q) yet.")
     st.stop()
 
+ONE, PICK, ACROSS = "One curve per sample", "Pick curves per sample", "Across orgs"
+view = remembered_tabs(
+    [ONE, PICK, ACROSS],
+    key="svorg_cmp_view",
+    help="One curve per sample: the newest frame (or the mean) of each, at one angle. "
+    "Pick curves: choose the samples, then any curves of each. Across orgs: as Pick "
+    "curves, with the samples of other orgs too.",
+)
+if view == ACROSS:
+    across_orgs()
+    st.stop()
+
 a, b, c = st.columns([1, 1, 2])
 folder = controls.pick_folder(frames, "svorg_cmp", container=a)
 in_folder = frames[frames["folder"] == folder]
 det = controls.pick_detector(in_folder, "svorg_cmp", container=b)
 in_folder = in_folder[in_folder["det_folder"] == det]
 
-ONE, PICK = "One curve per sample", "Pick curves per sample"
-view = remembered_tabs(
-    [ONE, PICK],
-    key="svorg_cmp_view",
-    help="One curve per sample: the newest frame (or the mean) of each, at one angle. "
-    "Pick curves: choose the samples, then any curves of each.",
-)
 if view == PICK:
     picked = samplecompare.compare_samples(
         in_folder,

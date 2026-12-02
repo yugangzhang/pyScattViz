@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import streamlit as st
-from org_experiment import make_experiment, make_transmission, write_products
+from org_experiment import make_copied, make_experiment, make_transmission, write_products
 from streamlit.testing.v1 import AppTest
 
 from pyscattviz.masking import MaskRegion, MaskSet
@@ -265,6 +265,38 @@ def test_compare_picks_curves_of_each_sample(experiment):
     # Leave for another page and come back: the same tab, samples and curves.
     kept = dict(app.session_state.filtered_state)
     assert kept["svorg_cmp_view"] == ["Pick curves per sample"]
+
+
+@needs_pydataorg
+def test_compare_samples_across_orgs(tmp_path):
+    """The open org's samples beside another org's — a CMS experiment and a
+    folder of copied I(q) files — on one plot, one detector for both."""
+    run = make_experiment(tmp_path / "2026-1" / "pass-000001" / "experiments")
+    mine = store.create_org(store.suggest_store(run), run)
+    copied = make_copied(tmp_path / "2026-3" / "pass-000003")
+    other = store.create_org(store.suggest_store(copied), copied, name="Copied run")
+    app = AppTest.from_file(str(PAGES / "17_Org_Compare.py"), default_timeout=30)
+    app.session_state["svorg_source"] = {"layout": "cms", "root": str(run), "options": {}}
+    app.session_state["svorg_org"] = mine
+    _ok(app.run())
+    app.button_group(key="svorg_cmp_view").set_value(["Across orgs"]).run()
+    orgs = _ok(app).multiselect(key="svorg_across_orgs")
+    assert orgs.value == ["(the open org)"]
+    assert orgs.options[1:] == ["Copied run"]  # shown by name
+    orgs.set_value(["(the open org)", str(Path(other.path).resolve())]).run()
+    detector = _ok(app).radio(key="svorg_across_det")
+    assert "maxs" in detector.options and "saxs" in detector.options
+    detector.set_value("maxs").run()
+    samples = next(m for m in _ok(app).multiselect if m.key.startswith("svorg_across_samples_"))
+    # The org's short name: `demo_run`, not `demo_run · 2026-1 · pass-000001`.
+    wanted = ["demo_run ▸ film_C_humid_70C", "Copied run ▸ SY2_BW1_TCP_3_R0"]
+    assert set(wanted) <= set(samples.options)
+    samples.set_value(wanted).run()
+    _ok(app)
+    figure = _figure(app, "svorg_across_overlay_chart")
+    assert len(figure["data"]) == 2
+    assert [t["name"].split(" · ")[0] for t in figure["data"]] == wanted
+    assert app.session_state["svorg_across_orgs"][1] == str(Path(other.path).resolve())
 
 
 def test_in_situ_run_against_rh(experiment):

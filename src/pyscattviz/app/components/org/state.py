@@ -20,7 +20,7 @@ import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Dict, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 import pandas as pd
@@ -337,6 +337,38 @@ def sidebar() -> None:
             st.rerun()
 
 
+# ---------------------------------------------------------------------------
+# Other orgs, to compare with the open one
+# ---------------------------------------------------------------------------
+
+
+def other_orgs() -> List[str]:
+    """Orgs to compare with the open one, by path: those kept beside it (its
+    ``Org/`` folder), then those opened before; not the open one, and only
+    orgs pyScattViz made (:func:`store.summary`)."""
+    here = org()
+    mine = None
+    found: List[str] = []
+    if here is not None:
+        mine = str(Path(here.path).resolve())
+        found += [str(p.resolve()) for p in store.orgs_in(Path(here.path).parent)]
+    found += [str(Path(p).resolve()) for p in store.recent()]
+    return [p for p in dict.fromkeys(found) if p != mine and store.summary(p) is not None]
+
+
+def org_frames(path) -> Tuple[str, pd.DataFrame]:
+    """``(name, frames)`` of the org kept at *path*: its data folder read
+    now, kept a while as the open folder's is (:func:`read`); no frames
+    where the org or its folder cannot be found."""
+    found = store.summary(path)
+    if found is None:
+        return Path(path).stem, pd.DataFrame(columns=list(cms.FRAME_COLUMNS))
+    source_ = found["source"]
+    if not Path(found["root"]).is_dir():
+        return found["name"], pd.DataFrame(columns=list(cms.FRAME_COLUMNS))
+    return found["name"], read(found["root"], source_.layout, source_.options)
+
+
 def on_page() -> None:
     """What every Org page does first: open ``--org`` on the first visit,
     link new frames, the sidebar."""
@@ -433,6 +465,8 @@ __all__ = [
     "auto_open",
     "sidebar",
     "on_page",
+    "other_orgs",
+    "org_frames",
     "page_link",
     "load_iq",
     "stack",
