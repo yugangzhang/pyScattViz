@@ -1,5 +1,8 @@
-"""Compare samples of the open org: I(q) of many samples at one angle,
-overlaid and as a map — and the peak in a q window of each."""
+"""Compare samples of the open org.
+
+Two tabs: *One curve per sample* — I(q) of many samples at one angle,
+overlaid and as a map, and the peak in a q window of each; *Pick curves per
+sample* — choose the samples, then any curves of each, on one plot."""
 
 from __future__ import annotations
 
@@ -9,12 +12,16 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from pyscattviz.app.auth import require_password
-from pyscattviz.app.state import action_key, coerce_choice, keep_widget_state
+from pyscattviz.app.state import action_key, coerce_choice, coerce_choices, keep_widget_state
 
+# Wide, as every page: opened directly (a reload) a page gets no layout from Home.
+st.set_page_config(page_title="Org Compare", page_icon="📈", layout="wide")
 keep_widget_state(st.session_state)
 require_password()
 
+from pyscattviz.app.components import samplecompare  # noqa: E402
 from pyscattviz.app.components.org import controls, figures, state  # noqa: E402
+from pyscattviz.app.components.tabs import remembered_tabs  # noqa: E402
 from pyscattviz.org import analysis, cms  # noqa: E402
 
 state.on_page()
@@ -34,6 +41,33 @@ folder = controls.pick_folder(frames, "svorg_cmp", container=a)
 in_folder = frames[frames["folder"] == folder]
 det = controls.pick_detector(in_folder, "svorg_cmp", container=b)
 in_folder = in_folder[in_folder["det_folder"] == det]
+
+ONE, PICK = "One curve per sample", "Pick curves per sample"
+view = remembered_tabs(
+    [ONE, PICK],
+    key="svorg_cmp_view",
+    help="One curve per sample: the newest frame (or the mean) of each, at one angle. "
+    "Pick curves: choose the samples, then any curves of each.",
+)
+if view == PICK:
+    picked = samplecompare.compare_samples(
+        in_folder,
+        "svorg_pick",
+        scope=f"{folder}_{det}",
+        title=" · ".join(t for t in (folder, det) if t),
+        logx=str(det).lower().startswith("saxs"),
+    )
+    if picked is not None:
+        controls.save_panels(
+            "Org Compare",
+            "svorg_pick",
+            {"Picked curves": picked["figure"]},
+            f"{folder}_{det}_picked",
+            experiment=state.title(),
+            tables={"Picked curves": picked["curves"]},
+        )
+    st.stop()
+
 angle = pd.to_numeric(in_folder["th"], errors="coerce").fillna(NO_ANGLE)
 counts = in_folder.groupby(angle)["sample"].nunique()
 values = list(counts.index)
@@ -73,16 +107,22 @@ text = (
     .lower()
 )
 matching = [n for n in names if text and text in n.lower()]
-default = matching or basket or names[:12]
+# One sample to start with — the one measured last — not a dozen nobody asked for.
+newest = samplecompare.newest_sample(at)
+default = matching or basket or ([newest] if newest in names else [])
+samples_key = f"svorg_cmp_samples_{folder}_{det}_{th:g}_{text}"
+coerce_choices(st.session_state, samples_key, names)
 chosen = st.multiselect(
     f"Samples ({len(names)}{' at ' + th_text if th_text else ''})",
     names,
-    default=default,
-    key=f"svorg_cmp_samples_{folder}_{det}_{th:g}_{text}",
+    default=None if samples_key in st.session_state else default,
+    key=samples_key,
+    placeholder="Choose the samples to compare (type to search)",
 )
 if basket and not text:
     st.caption(f"Starting from the {len(basket)} samples selected in the org.")
 if not chosen:
+    st.info("Choose one or more samples above.")
     st.stop()
 
 kind = at[at["sample"].isin(chosen)]["kind"].iloc[0]
@@ -148,9 +188,9 @@ limits = controls.ranges(
     fit_label="Fit to these curves",
 )
 title = " · ".join(t for t in (folder, det, th_text) if t)
-overlay, mapped = st.tabs(["Overlay", "Map"])
+shown_as = remembered_tabs(["Overlay", "Map"], key="svorg_cmp_shown")
 drawn = {}  # what is drawn, to be saved below
-with overlay:
+if shown_as == "Overlay":
     drawn["overlay"] = figures.curves_figure(
         lines,
         logx=show["logx"],
@@ -166,8 +206,8 @@ with overlay:
         ylabel="I(q) / ⟨I⟩" if norm else "I(q)",
         height=show["height"] + 100,
     )
-    st.plotly_chart(drawn["overlay"], width="stretch", key="svorg_cmp_overlay_chart")
-with mapped:
+    st.plotly_chart(drawn["overlay"], key="svorg_cmp_overlay_chart")
+else:
     keep = controls.q_window(q0, limits["q"])
     drawn["map"] = figures.image_figure(
         stacked[:, keep],
@@ -185,7 +225,7 @@ with mapped:
     ).update_yaxes(
         tickmode="array", tickvals=list(range(len(lines))), ticktext=[n for n, _, _ in lines]
     )
-    st.plotly_chart(drawn["map"], width="stretch", key="svorg_cmp_map_chart")
+    st.plotly_chart(drawn["map"], key="svorg_cmp_map_chart")
 
 st.dataframe(pd.DataFrame(rows), hide_index=True)
 table = pd.DataFrame(stacked.T, columns=[n for n, _, _ in lines])
@@ -208,8 +248,9 @@ st.caption(
     "position and width — quick numbers to rank samples by, not a fit."
 )
 finite = q0[np.isfinite(q0)]
-panels = {"Overlay": drawn["overlay"], "Map": drawn["map"]}
-tables = {"Overlay": table, "Map": table}
+# The tab shown is the one that can be saved (only it is drawn).
+panels = {shown_as: drawn["overlay" if shown_as == "Overlay" else "map"]}
+tables = {shown_as: table}
 
 
 def save() -> None:
@@ -243,7 +284,7 @@ drawn["peak"] = go.Figure(
 ).update_layout(
     height=320, template="plotly_white", yaxis_title=shown, margin=dict(l=55, r=10, t=20, b=80)
 )
-st.plotly_chart(drawn["peak"], width="stretch", key="svorg_cmp_peak_chart")
+st.plotly_chart(drawn["peak"], key="svorg_cmp_peak_chart")
 st.dataframe(found, hide_index=True, width="stretch")
 st.download_button(
     "The peak table (CSV)",

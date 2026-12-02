@@ -23,8 +23,11 @@ import pandas as pd
 import streamlit as st
 
 from pyscattviz.app.auth import require_password
+from pyscattviz.app.components.tabs import remembered_tabs
 from pyscattviz.app.state import action_key, coerce_choice, keep_widget_state
 
+# Wide, as every page: opened directly (a reload) a page gets no layout from Home.
+st.set_page_config(page_title="Org", page_icon="🗂️", layout="wide")
 keep_widget_state(st.session_state)
 require_password()
 
@@ -64,13 +67,19 @@ def _go(action, *args, **kwargs) -> None:
     st.rerun()
 
 
-open_tab, make_tab = st.tabs(["Open an org", "Make an org — or look at a folder"])
+OPEN_TAB, MAKE_TAB = "Open an org", "Make an org — or look at a folder"
+# First visit: open an org when one was opened here before, else make one.
+_tab = remembered_tabs(
+    [OPEN_TAB, MAKE_TAB],
+    key="svorg_page_tab",
+    default=OPEN_TAB if store.recent() else MAKE_TAB,
+)
 
 # ---------------------------------------------------------------------------
 # Open
 # ---------------------------------------------------------------------------
 
-with open_tab:
+if _tab == OPEN_TAB:
     recent = store.recent()
     typed = st.text_input(
         "Org file (.json), or the folder it is kept in",
@@ -213,15 +222,16 @@ def _proposal_block(folder: str) -> None:
             st.code(proposal["text"], language=None)
 
 
-with make_tab:
+if _tab == MAKE_TAB:
     _apply_pending()
     folder = render_folder_picker(
         "svorg_make",
         "Data folder",
         help_text="The experiment's folder: a CMS `experiments/<name>` — or the proposal "
         "folder above it, to choose one of its experiments — an SMI project's `Results`, "
-        "or any folder with the reduction's product folders (cir_avg, q_image, qphi, "
-        "qc …) below it.",
+        "any folder with the reduction's product folders (cir_avg, q_image, qphi, "
+        "qc …) below it, or folders of the product files themselves "
+        "(`Cir_Avg_<frame>.csv` … in `SAXSData/<group>/`, `WAXSData/<group>/`).",
     )
     if folder and layouts.detect_layout(folder) is None:
         inside = store.experiments_in(folder)

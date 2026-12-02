@@ -18,6 +18,7 @@ import streamlit as st
 from pyscattviz.app.auth import require_password
 from pyscattviz.app.components.datasource import ensure_remembered_folders, remember_folder
 from pyscattviz.app.components.saving import render_save_panel
+from pyscattviz.app.components.tabs import remembered_tabs
 from pyscattviz.app.state import (
     keep_widget_state,
     prepare_persistent_widget,
@@ -90,14 +91,15 @@ def _default_roots() -> list[str]:
     return candidates
 
 
-search_tab, paste_tab, basket_tab, saved_tab = st.tabs(
-    ["🔍 Search", "📋 Paste full paths", "🧺 Dataset basket", "💾 Saved collections"]
+_tab = remembered_tabs(
+    ["🔍 Search", "📋 Paste full paths", "🧺 Dataset basket", "💾 Saved collections"],
+    key="dsel_tab",
 )
 
 # ---------------------------------------------------------------------------
 # Search
 # ---------------------------------------------------------------------------
-with search_tab:
+if _tab == "🔍 Search":
     roots_key = prepare_persistent_widget(
         st.session_state,
         "pyscattviz_search_roots_text",
@@ -328,7 +330,7 @@ with search_tab:
 # ---------------------------------------------------------------------------
 # Paste
 # ---------------------------------------------------------------------------
-with paste_tab:
+if _tab == "📋 Paste full paths":
     st.markdown(
         "Paste full paths — one per line — from an email, a notebook, or a "
         "previous session. Folders and files may be mixed. An original "
@@ -378,7 +380,7 @@ with paste_tab:
 # ---------------------------------------------------------------------------
 # Basket
 # ---------------------------------------------------------------------------
-with basket_tab:
+if _tab == "🧺 Dataset basket":
     basket = st.session_state.get(BASKET_KEY, [])
     if not basket:
         st.info(
@@ -464,7 +466,7 @@ with basket_tab:
 # ---------------------------------------------------------------------------
 # Saved collections
 # ---------------------------------------------------------------------------
-with saved_tab:
+if _tab == "💾 Saved collections":
     collections = list_collections()
     if not collections:
         st.info(

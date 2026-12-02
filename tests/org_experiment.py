@@ -15,6 +15,7 @@ and, apart, a transmission experiment whose spots are named by x and y:
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import numpy as np
@@ -145,3 +146,50 @@ def make_transmission(base) -> Path:
         _touch(saxs / "raw" / name)
         write_products(saxs / "analysis", name, 1.0 + k)
     return root
+
+
+#: A flow (sequential-growth) run as CMS_SeqGrowth names it: (series, set T,
+#: measured T, spot, wall clock, scan); a calibrant with no stage position.
+FLOW = [
+    ("SY2_BW1_TCP_3_R0", "T260.0", "Tm47.8", 0, "2026_11_28_13_30_09", 2588522),
+    ("SY2_BW1_TCP_3_R0", "T260.0", "Tm150.2", 1, "2026_11_28_13_30_24", 2588524),
+    ("SY2_BW1_TCP_3_R0", "T260.0", "TmNA", 2, "2026_11_28_13_31_09", 2588526),
+    ("SY2_BW1_TCP_3_R2_Ni10", "", "Tm24.4", 0, "2026_11_28_13_30_16", 2588523),
+]
+
+
+def flow_name(series, set_t, meas, spot, clock, scan, det="saxs"):
+    tokens = "".join(f"_{t}" for t in (set_t, meas) if t)
+    return f"{series}{tokens}_p{spot:02d}_{clock}_10.00s_{scan}_000000_{det}.tiff"
+
+
+def make_flow(base) -> Path:
+    """Write a flow experiment with its detector folders right in it
+    (``SY_flow/{saxs,maxs}``, no ``1_…`` folder); returns ``base/SY_flow``."""
+    root = Path(base) / "SY_flow"
+    for det in ("saxs", "maxs"):
+        names = [flow_name(*fields, det=det) for fields in FLOW]
+        names.append(f"AgBH_10.00s_2588453_000000_{det}.tiff")
+        for k, name in enumerate(names):
+            _touch(root / det / "raw" / name)
+            write_products(root / det / "analysis", name, 1.0 + k, qc=False)
+    return root
+
+
+def make_copied(base) -> Path:
+    """Write the I(q) files of a flow run copied out of ``analysis/``, one
+    folder per detector and group with the files right in it
+    (``Results/DR_run/{SAXSData,WAXSData}/G1/Cir_Avg_<frame>.tiff.csv``), and
+    a static sample beside the run; returns ``base`` (the proposal)."""
+    base = Path(base)
+    for folder, det in (("SAXSData", "saxs"), ("WAXSData", "maxs")):
+        home = base / "Results" / "DR_run" / folder / "G1"
+        names = [flow_name(*fields, det=det) for fields in FLOW]
+        names.append(f"G1_Before_Reaction_10.00s_2588453_000000_{det}.tiff")
+        for k, name in enumerate(names):
+            write_products(home / "analysis", name, 1.0 + k, qc=False)
+            (home / "analysis" / "cir_avg" / f"Cir_Avg_{name}.csv").rename(
+                home / f"Cir_Avg_{name}.csv"
+            )
+        shutil.rmtree(home / "analysis")
+    return base

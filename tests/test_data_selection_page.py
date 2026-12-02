@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+from conftest import open_tab
 from streamlit.testing.v1 import AppTest
 
 PAGES_DIR = Path(__file__).parents[1] / "src" / "pyscattviz" / "app" / "pages"
@@ -67,7 +68,7 @@ def test_pasted_paths_are_described_and_can_fill_the_basket(proposal):
     giwaxs = proposal / "projects" / "myproject" / "Results" / "giwaxs"
     app = AppTest.from_file(str(PAGE), default_timeout=60)
     app.session_state["pyscattviz_paste_paths"] = f"{giwaxs}\n/nowhere/at/all\n"
-    app.run()
+    open_tab(app, "dsel_tab", "📋 Paste full paths")
     assert not app.exception
     assert any("not available" in item.value for item in app.warning)
 
@@ -80,13 +81,15 @@ def test_basket_can_be_saved_and_reloaded_as_a_collection(proposal):
     giwaxs = str(proposal / "projects" / "myproject" / "Results" / "giwaxs")
     app = AppTest.from_file(str(PAGE), default_timeout=60)
     app.session_state["pyscattviz_dataset_paths"] = [giwaxs]
-    app.run()
+    open_tab(app, "dsel_tab", "🧺 Dataset basket")
     next(item for item in app.text_input if item.label == "Collection name").set_value("my project")
     app.run()
     next(item for item in app.button if item.label == "Save collection").click().run()
     assert any("Saved" in item.value for item in app.success)
 
-    fresh = AppTest.from_file(str(PAGE), default_timeout=60).run()
+    fresh = open_tab(
+        AppTest.from_file(str(PAGE), default_timeout=60), "dsel_tab", "💾 Saved collections"
+    )
     next(item for item in fresh.button if item.label == "Replace basket").click().run()
     assert fresh.session_state["pyscattviz_dataset_paths"] == [giwaxs]
 
@@ -95,7 +98,7 @@ def test_sending_a_folder_to_the_explorers_sets_the_active_root(proposal):
     giwaxs = str(proposal / "projects" / "myproject" / "Results" / "giwaxs")
     app = AppTest.from_file(str(PAGE), default_timeout=60)
     app.session_state["pyscattviz_dataset_paths"] = [giwaxs]
-    app.run()
+    open_tab(app, "dsel_tab", "🧺 Dataset basket")
     next(
         item for item in app.button if item.label == "Send first folder to explorers"
     ).click().run()

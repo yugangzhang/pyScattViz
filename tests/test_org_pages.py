@@ -222,13 +222,49 @@ def test_compare_and_its_peak(experiment):
     app.selectbox(key="svorg_cmp_folder").set_value("1_Static").run()
     _ok(app)
     chosen = next(m for m in app.multiselect if m.label.startswith("Samples"))
-    assert chosen.value == ["film_A1", "film_A10"]
-    assert len(_charts(app)) == 3
+    # One sample to start with — the one measured last — not every one.
+    assert chosen.value == ["film_A10"]
+    chosen.set_value(["film_A1", "film_A10"]).run()
+    _ok(app)
+    assert len(_charts(app)) == 2  # the overlay (the map is the other tab) and the peak
+    app.button_group(key="svorg_cmp_shown").set_value(["Map"]).run()
+    assert _figure(_ok(app), "svorg_cmp_map_chart")["data"][0]["type"] == "heatmap"
+    app.button_group(key="svorg_cmp_shown").set_value(["Overlay"]).run()
+    _ok(app)
     assert {"svorg_cmp_plo", "svorg_cmp_phi"} <= set(app.session_state.filtered_state)
     (written,) = _save(app, "svorg_cmp", "Peak", "Plotted data (table)", "csv")
     assert written.parent.parent.name == "Org_Compare"
     assert written.name.startswith("1_Static_waxs_temp_th0.1")
     assert written.read_text().startswith("sample,")
+
+
+def test_compare_picks_curves_of_each_sample(experiment):
+    """Choose samples, then any curves of each: all of them on one plot."""
+    app = _ok(_page("17_Org_Compare.py", experiment))
+    app.selectbox(key="svorg_cmp_folder").set_value("2_Humidity").run()
+    app.button_group(key="svorg_cmp_view").set_value(["Pick curves per sample"]).run()
+    _ok(app)
+    samples = next(m for m in app.multiselect if m.key.startswith("svorg_pick_samples_"))
+    names = samples.options
+    assert len(samples.value) == 1  # the run measured last
+    samples.set_value(names).run()
+    _ok(app)
+    pickers = [m for m in app.multiselect if m.key.startswith("svorg_pick_curves_")]
+    assert len(pickers) == len(names)
+    assert all(len(p.value) == 1 for p in pickers)  # each sample's newest curve
+    # Three evenly spaced curves of the first run, its first and last among them.
+    first = pickers[0]
+    app.number_input(key=f"{first.key}__n").set_value(3).run()
+    next(b for b in app.button if b.key == f"{first.key}__even").click().run()
+    _ok(app)
+    chosen = app.multiselect(key=first.key)
+    assert chosen.indices[0] == 0 and chosen.indices[-1] == len(first.options) - 1
+    assert len(chosen.value) == 3
+    figure = _figure(app, "svorg_pick_overlay_chart")
+    assert len(figure["data"]) == 3 + len(names) - 1
+    # Leave for another page and come back: the same tab, samples and curves.
+    kept = dict(app.session_state.filtered_state)
+    assert kept["svorg_cmp_view"] == ["Pick curves per sample"]
 
 
 def test_in_situ_run_against_rh(experiment):

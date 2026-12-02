@@ -38,6 +38,9 @@ ORG = "svorg_org"  # the open org (a pyDataOrg Organizer), or absent
 LINKED = "svorg_linked"  # {(folder, sample): frames linked} in the org
 SAVED = "svorg_saved_frames"  # reduced frames the org's file links
 AUTO_OPENED = "svorg_auto_opened"
+#: What to open again in a new session — ``{"org": path}`` or ``{"folder":
+#: source}`` — kept in the person's memory (:mod:`pyscattviz.app.memory`).
+REOPEN = "svorg_reopen"
 #: Pages re-read the folder listings after this long, so new frames appear.
 REFRESH_S = 15
 ORG_PAGE = "pages/14_Org.py"
@@ -143,6 +146,7 @@ def open_folder(path, layout: Optional[str] = None, options=None) -> None:
     st.session_state.pop(ORG, None)
     st.session_state.pop(SAVED, None)
     st.session_state[LINKED] = {}
+    st.session_state[REOPEN] = {"folder": dict(st.session_state[SOURCE])}
     rescan()
 
 
@@ -166,6 +170,7 @@ def _attach(found) -> object:
     }
     st.session_state[ORG] = found
     st.session_state[LINKED] = {}
+    st.session_state[REOPEN] = {"org": str(found.path)}
     # Counted before the frames written since are linked in: what the file holds.
     st.session_state[SAVED] = store.linked_frames(found) if Path(found.path).exists() else 0
     rescan()
@@ -257,11 +262,33 @@ def require_source() -> Path:
     return found
 
 
+def _reopen(again: dict) -> bool:
+    """Open again what *again* names (:data:`REOPEN`); True when it did."""
+    try:
+        if again.get("org"):
+            target = store.here(again["org"])
+            if not target.is_file() or not store.has_pydataorg():
+                return False
+            open_org(target)
+            return True
+        folder = again.get("folder") or {}
+        if folder.get("root") and Path(folder["root"]).is_dir():
+            open_folder(folder["root"], folder.get("layout"), folder.get("options"))
+            return True
+    except (OSError, ValueError, KeyError) as exc:
+        st.warning(f"Could not open again what you had open last time: {exc}")
+    return False
+
+
 def auto_open() -> None:
-    """On the first visit open ``$PYSCATTVIZ_ORG`` (``pyscattviz --org``)."""
+    """On the first visit open what this person had open last time (their
+    memory), or else ``$PYSCATTVIZ_ORG`` (``pyscattviz --org``)."""
     if st.session_state.get(AUTO_OPENED) or source() is not None:
         return
     st.session_state[AUTO_OPENED] = True
+    again = st.session_state.get(REOPEN)
+    if isinstance(again, dict) and _reopen(again):
+        return
     target = os.environ.get(store.ORG_ENV, "").strip()
     if not target or not store.has_pydataorg():
         return

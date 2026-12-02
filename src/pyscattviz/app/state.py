@@ -83,15 +83,12 @@ def action_key(session_state, key: str) -> str:
     return key
 
 
-def keep_widget_state(session_state) -> int:
-    """Stop Streamlit from discarding this session's widget values.
-
-    Call it as the first statement of every page. Returns the number of keys
-    refreshed, which is useful to assert on in a test.
-    """
+def kept_keys(session_state) -> list:
+    """The keys :func:`keep_widget_state` keeps: all but one-shot handoffs,
+    buttons and the other widgets that refuse assignment."""
 
     actions = session_state.get(ACTION_KEYS) or set()
-    kept = 0
+    found = []
     for key in list(session_state.keys()):
         name = str(key)
         if (
@@ -101,6 +98,19 @@ def keep_widget_state(session_state) -> int:
             or name == ACTION_KEYS
         ):
             continue
+        found.append(key)
+    return found
+
+
+def keep_widget_state(session_state) -> int:
+    """Stop Streamlit from discarding this session's widget values.
+
+    Call it as the first statement of every page. Returns the number of keys
+    refreshed, which is useful to assert on in a test.
+    """
+
+    kept = 0
+    for key in kept_keys(session_state):
         try:
             session_state[key] = session_state[key]
         except _SKIP_ERRORS:

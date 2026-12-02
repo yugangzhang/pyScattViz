@@ -3,7 +3,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-from conftest import choose_file, choose_files
+from conftest import choose_file, choose_files, open_tab
 from streamlit.testing.v1 import AppTest
 
 PAGES_DIR = Path(__file__).parents[1] / "src" / "pyscattviz" / "app" / "pages"
@@ -54,12 +54,21 @@ def test_quick_plot_expands_a_folder_from_the_dataset_basket(curves):
     # The folder was listed, not read: every panel waits to be asked.
     assert not app.get("plotly_chart")
 
-    # 1D, stacked map, and 2D panels each render once their files are picked.
+    # 1D, stacked map, and 2D panels each render once their files are picked —
+    # each on its own tab, and only the open tab is drawn.
     choose_files(app, "quickplot_1d_files", 2)
+    assert len(app.get("plotly_chart")) == 1
+    open_tab(app, "qp_tab", "🌊 Stacked map")
     choose_files(app, "quickplot_stack_files", 3)
+    assert app.get("plotly_chart")
+    open_tab(app, "qp_tab", "🗺️ 2D images")
     choose_file(app, "quickplot_2d_file")
     assert not app.exception
-    assert len(app.get("plotly_chart")) >= 3
+    assert len(app.get("plotly_chart")) == 1
+    # Back on the first tab, its curves are still picked and drawn.
+    open_tab(app, "qp_tab", "📈 1D curves")
+    assert len(app.multiselect(key="quickplot_1d_files").value) == 2
+    assert len(app.get("plotly_chart")) == 1
 
 
 def test_exclude_term_drops_the_calibration_file(curves):

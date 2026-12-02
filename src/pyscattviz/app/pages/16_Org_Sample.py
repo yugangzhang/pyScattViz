@@ -12,6 +12,8 @@ import streamlit as st
 from pyscattviz.app.auth import require_password
 from pyscattviz.app.state import action_key, coerce_choice, keep_widget_state
 
+# Wide, as every page: opened directly (a reload) a page gets no layout from Home.
+st.set_page_config(page_title="Org Sample", page_icon="🖼️", layout="wide")
 keep_widget_state(st.session_state)
 require_password()
 
@@ -256,14 +258,13 @@ def _map(title: str, figure, z, x, y, space: str, chart: str) -> list:
         add_selection_grid(figure, x, y)
         event = st.plotly_chart(
             figure,
-            width="stretch",
             key=chart,
             on_select="rerun",
             selection_mode=("box", "lasso"),
         )
         render_selection_capture("svorg_one", event, space)
     else:
-        st.plotly_chart(figure, width="stretch", key=chart)
+        st.plotly_chart(figure, key=chart)
     drawn[title] = figure
     return curves
 
@@ -355,7 +356,7 @@ with left:
             style=style,
             height=show["height"],
         )
-        st.plotly_chart(drawn["I(q)"], width="stretch", key="svorg_one_iq_chart")
+        st.plotly_chart(drawn["I(q)"], key="svorg_one_iq_chart")
         tables["I(q)"] = linecuts.cuts_table(lines, "q")
         st.download_button(
             "I(q) (CSV)",
@@ -389,7 +390,7 @@ if cuts:
             logy=show["logy"],
             height=show["height"],
         )
-        st.plotly_chart(drawn["Line-cuts"], width="stretch", key="svorg_one_cut_chart")
+        st.plotly_chart(drawn["Line-cuts"], key="svorg_one_cut_chart")
         tables["Line-cuts"] = linecuts.cuts_table(cut_curves, cuts["along"])
         st.download_button(
             "The line-cuts (CSV)",
@@ -429,7 +430,7 @@ if kind == "static":
             height=show["height"],
             title=f"{sample} · {cms.frame_label(where)}",
         )
-        st.plotly_chart(drawn[below], width="stretch", key="svorg_one_angles_chart")
+        st.plotly_chart(drawn[below], key="svorg_one_angles_chart")
         tables[below] = linecuts.cuts_table(lines, "q")
         st.caption(
             "The newest frame at each angle. Below the critical angle the "
@@ -461,7 +462,7 @@ else:
             legend=lines_shown["legend"],
             height=show["height"],
         )
-        st.plotly_chart(drawn[below], width="stretch", key="svorg_one_run_chart")
+        st.plotly_chart(drawn[below], key="svorg_one_run_chart")
         tables[below] = linecuts.cuts_table(lines, "q")
     state.page_link("pages/18_Org_In_situ.py", "The whole run on In-situ", "⏱️")
 

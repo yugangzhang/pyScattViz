@@ -25,6 +25,11 @@ than once) or *in-situ* (one run of many frames in time)::
     \\___ series ___/ idx elapsed                          RH (%)  T (°C)
     spin_C_1786.0s_x28.800_th0.500_0.29s_1000176_000123_maxs.tiff
     \\series/ start                             scan   frame = the clock of one spin
+    SY2_BW1_TCP_3_R0_T260.0_Tm258.3_p02_2026_11_28_14_05_11_10.00s_2588522_000000_saxs.tiff
+    \\series: batch, reactor/ set  measured  wall clock = the run's time
+
+A flow (sequential-growth) experiment may have its detector folders right in
+it (``experiments/<run>/{saxs,maxs}``): it is then its own one folder.
 
 A sensor that is not connected reads ``T-273.150C`` or an RH outside 0–100
 (``RH661.095``); those come back as None, not as a reading.
@@ -35,6 +40,7 @@ Nothing here needs Streamlit; pyDataOrg only for :func:`build_organizer`.
 
 from __future__ import annotations
 
+import datetime
 import os
 import re
 from dataclasses import dataclass
@@ -56,7 +62,8 @@ _LINKAM_RE = re.compile(r"_Linkam(-?\d+(?:\.\d+)?)C", re.IGNORECASE)
 _STAGE_T_RE = re.compile(r"_T(-?\d+(?:\.\d+)?)C(?=_)")
 _RH_RE = re.compile(r"_RH(-?\d+(?:\.\d+)?)(?=_)")
 _INSITU_TH_RE = re.compile(r"_th([+-]?\d+(?:\.\d+)?)")
-_UID_RE = re.compile(r"_(\d+)_(\d+)_(?:saxs|waxs|maxs)\w*\.tiff?$", re.IGNORECASE)
+# The extension is optional: a product's frame stem (``stem_of``) has lost it.
+_UID_RE = re.compile(r"_(\d+)_(\d+)_(?:saxs|waxs|maxs)\w*?(?:\.tiff?)?$", re.IGNORECASE)
 # Stage readings a run may write between its elapsed time and `_x`
 # (`AS_5-5_1023.6s_T37.136C_x…`).
 _READINGS = r"(?:_(?:T|Linkam)-?\d+(?:\.\d+)?C|_RH-?\d+(?:\.\d+)?)*"
@@ -160,7 +167,7 @@ PRODUCTS: Dict[str, Tuple[str, str, str]] = {
 STITCHED_DIR = "stitched"
 
 _TIFF_RE = re.compile(r"\.tiff?$", re.IGNORECASE)
-_DET_RE = re.compile(r"_\d+_\d+_((?:saxs|waxs|maxs)\w*)\.tiff?$", re.IGNORECASE)
+_DET_RE = re.compile(r"_\d+_\d+_((?:saxs|waxs|maxs)\w*?)(?:\.tiff?)?$", re.IGNORECASE)
 _X_RE = re.compile(r"_x([+-]?\d+(?:\.\d+)?)(?=_)")
 # A transmission spot is often named by both stage positions (`_x4.800_y-0.100_`).
 _Y_RE = re.compile(r"_y([+-]?\d+(?:\.\d+)?)(?=_)")
@@ -171,6 +178,23 @@ _POS_RE = re.compile(r"_pos(\d+)$")
 # the cell's readings before `_x` (`<series>_<elapsed>s_T<T>C_x`).
 _INDEXED_RE = re.compile(rf"^(.*?)_(\d+)_(\d+(?:\.\d+)?)s{_READINGS}_x")
 _STARTED_RE = re.compile(rf"^(.*?)_(\d+(?:\.\d+)?)s{_READINGS}_x")
+
+# A flow (sequential-growth) run, CMS_SeqGrowth: one frame per reactor per
+# sweep, the clock it was taken at in the name, no stage position:
+#   SY2_BW1_Cu3P_TCP_3_R0_T260.0_Tm258.3_p02_2026_11_28_14_05_11_10.00s_2588522_000000_saxs
+#   \_____ series: batch, reactor _/ set   measured spot  wall clock         exposure scan frame
+# A label may follow the reactor (`_R0_Ni10_`); the set point and the
+# measured T (`TmNA`: no fresh reading) are each optional.
+_FLOW_RE = re.compile(
+    r"^(?P<series>.+?)(?:_T(?P<set>-?\d+(?:\.\d+)?))?(?:_Tm(?P<meas>-?\d+(?:\.\d+)?|NA))?"
+    r"_p(?P<spot>\d+)_(?P<clock>\d{4}(?:_\d{2}){5})(?=_\d+(?:\.\d+)?s_)"
+)
+# What a static name without a stage position ends with: `_<exposure>s_<scan>_<frame>_<det>`.
+_FRAME_TAIL_RE = re.compile(
+    r"_\d+(?:\.\d+)?s(?:_stitched)?_\d+_\d+_(?:saxs|waxs|maxs)\w*?(?:\.tiff?)?$", re.IGNORECASE
+)
+#: An ``elapsed_s`` past this is a wall clock (seconds since 1970), not a time since a start.
+WALL_CLOCK_S = 1e9
 
 _NUMERIC = ("pos", "x", "y", "th", "exposure_s", "scan", "frame", "index", "elapsed_s", "T_C", "RH")
 FRAME_COLUMNS = (
@@ -229,8 +253,11 @@ def parse_frame(name: str) -> dict:
     meta = parse_insitu_meta(base)
     m_det = _DET_RE.search(base)
     m_x = _X_RE.search(stem)
-    head = stem.split("_x", 1)[0] if m_x else stem
+    head = stem.split("_x", 1)[0] if m_x else _FRAME_TAIL_RE.sub("", stem)
 
+    flow = None if m_x else _FLOW_RE.match(stem)
+    if flow:
+        return _flow_frame(base, flow, meta, m_det)
     indexed, started = _INDEXED_RE.match(stem), _STARTED_RE.match(stem)
     kind = "insitu" if (indexed or started) else "static"
     pos = None
@@ -256,6 +283,35 @@ def parse_frame(name: str) -> dict:
         elapsed_s=meta.elapsed_s if kind == "insitu" else None,
         T_C=meta.temperature_C if kind == "insitu" else None,
         RH=meta.humidity_RH if kind == "insitu" else None,
+        stitched="_stitched_" in base,
+        det_token=m_det.group(1).lower() if m_det else None,
+    )
+
+
+def _flow_frame(base: str, flow, meta: InsituMeta, m_det) -> dict:
+    """A frame of a flow run (:data:`_FLOW_RE`): its series is the batch and
+    reactor, its time the wall clock in the name (seconds since 1970 — a
+    run's axis starts at its first frame), its T the measured one, else the
+    set point. The spot (``_p<n>``) only moves the beam along the
+    capillary, so it does not split the run."""
+    clock = datetime.datetime.strptime(flow["clock"], "%Y_%m_%d_%H_%M_%S").timestamp()
+    measured = flow["meas"] if flow["meas"] not in (None, "NA") else None
+    T = measured if measured is not None else flow["set"]
+    return dict(
+        stem=base,
+        sample=flow["series"],
+        kind="insitu",
+        pos=None,
+        x=None,
+        y=None,
+        th=None,
+        exposure_s=meta.exposure_s,
+        scan=meta.uid,
+        frame=meta.frame,
+        index=None,
+        elapsed_s=clock,
+        T_C=float(T) if T is not None else None,
+        RH=None,
         stitched="_stitched_" in base,
         det_token=m_det.group(1).lower() if m_det else None,
     )
@@ -297,18 +353,30 @@ def detector_folders(folder) -> List[Path]:
 
 def experiment_folders(root) -> List[Path]:
     """The folders of an experiment that hold detector folders, in order
-    (``1_Static``, ``2_Humidity`` …)."""
+    (``1_Static``, ``2_Humidity`` …) — or the experiment itself, as its one
+    folder, when its detector folders sit right in it
+    (``experiments/<run>/{saxs,maxs}``)."""
     root = Path(root)
-    return [
+    found = [
         root / name
         for name in sorted(_names(root))
         if (root / name).is_dir() and detector_folders(root / name)
     ]
+    if not found and detector_folders(root):
+        return [root]
+    return found
+
+
+#: A folder named after a detector: ``saxs``, ``waxs_temp``, ``maxs``,
+#: ``giwaxs``, ``SAXSData``, ``WAXS_Data`` …
+DETECTOR_FOLDER_RE = re.compile(r"^((?:gi|t|u)?[swm]axs)(?:$|[_\-\s]|data)", re.IGNORECASE)
 
 
 def _detector(det_folder: str) -> str:
-    """``waxs_temp`` → ``waxs``: the technique a detector folder records."""
-    return det_folder.split("_", 1)[0].lower()
+    """``waxs_temp`` → ``waxs``, ``SAXSData`` → ``saxs``: the technique a
+    detector folder records."""
+    found = DETECTOR_FOLDER_RE.match(det_folder)
+    return found.group(1).lower() if found else det_folder.split("_", 1)[0].lower()
 
 
 def index_folder(det_path) -> pd.DataFrame:
@@ -643,7 +711,12 @@ def frame_label(row) -> str:
         if pd.notna(row.get("index")):
             parts.append(f"#{int(row['index'])}")
         if pd.notna(row.get("elapsed_s")):
-            parts.append(f"{row['elapsed_s']:g} s")
+            elapsed = float(row["elapsed_s"])
+            parts.append(
+                datetime.datetime.fromtimestamp(elapsed).strftime("%m-%d %H:%M:%S")
+                if elapsed > WALL_CLOCK_S
+                else f"{elapsed:g} s"
+            )
         if pd.notna(row.get("frame")) and row.get("frame"):
             parts.append(f"frame {int(row['frame'])}")
         if pd.notna(row.get("RH")):

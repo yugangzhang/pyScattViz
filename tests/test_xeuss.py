@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from conftest import choose_file, choose_files
+from conftest import choose_file, choose_files, open_tab
 from streamlit.testing.v1 import AppTest
 
 from pyscattviz.app.components.files import collect_files
@@ -147,11 +147,15 @@ def test_quick_plot_shows_xeuss_curves_and_detector_images(xeuss, monkeypatch):
     assert any("3 table" in item.value and "3 image" in item.value for item in app.success)
 
     choose_files(app, "quickplot_1d_files", 3)
+    assert len(app.get("plotly_chart")) == 1
+    open_tab(app, "qp_tab", "🌊 Stacked map")
     choose_files(app, "quickplot_stack_files", 3)
+    assert len(app.get("plotly_chart")) == 1
+    open_tab(app, "qp_tab", "🗺️ 2D images")
     choose_file(app, "quickplot_2d_file")
     assert not app.exception
     assert not app.error
-    assert len(app.get("plotly_chart")) == 3
+    assert len(app.get("plotly_chart")) == 1
     assert any("Shape 5 × 6" in item.value for item in app.caption)
 
 
@@ -164,13 +168,16 @@ def test_a_bad_edf_does_not_prevent_plotting_other_files(xeuss):
     app.run()
     choose_files(app, "quickplot_1d_files", 1)
     assert not app.exception
-    assert any("broken.edf" in item.value for item in app.error)
-    assert len(app.get("plotly_chart")) == 1
+    assert len(app.get("plotly_chart")) == 1  # the curves plot, the bad image or not
 
+    open_tab(app, "qp_tab", "🗺️ 2D images")
+    assert not app.exception
+    assert any("broken.edf" in item.value for item in app.error)
+    assert not app.get("plotly_chart")
     app.selectbox(key="quickplot_2d_file").set_value(str(xeuss / "sample_0_00001.edf")).run()
     assert not app.exception
     assert not app.error
-    assert len(app.get("plotly_chart")) == 2
+    assert len(app.get("plotly_chart")) == 1
 
 
 def test_studio_can_switch_from_demo_to_xeuss_uploads(xeuss, monkeypatch):
@@ -192,13 +199,16 @@ def test_studio_can_switch_from_demo_to_xeuss_uploads(xeuss, monkeypatch):
     app.multiselect(key="studio_1d_y").set_value(["I(q)"]).run()
     assert not app.exception
 
+    open_tab(app, "studio_tab", "🗺️ 2D")
     app.radio(key="studio_2d_source").set_value("Upload array/image").run()
     assert not app.exception
     assert app.selectbox(key="studio_2d_array").value == "sample_0_00001"
+    open_tab(app, "studio_tab", "⛰️ 3D")
     app.radio(key="studio_3d_source").set_value("Upload matrix").run()
     assert not app.exception
     assert app.selectbox(key="studio_3d_matrix").value == "sample_0_00001"
 
+    open_tab(app, "studio_tab", "▦ Multi-axes")
     app.radio(key="studio_multi_source").set_value("Upload table").run()
     assert not app.exception
     assert app.selectbox(key="studio_multi_x").value == "q(A-1)"

@@ -7,6 +7,7 @@ from pathlib import Path
 import streamlit as st
 
 from pyscattviz.app.auth import require_password
+from pyscattviz.app.components import samplecompare
 from pyscattviz.app.components.datasource import ensure_remembered_folders, remember_folder
 from pyscattviz.app.components.saving import render_save_panel
 from pyscattviz.app.components.scattering import (
@@ -14,7 +15,10 @@ from pyscattviz.app.components.scattering import (
     discover_scattering_products,
     index_frames,
 )
+from pyscattviz.app.components.tabs import remembered_tabs
 from pyscattviz.app.state import (
+    coerce_choice,
+    coerce_choices,
     keep_widget_state,
     prepare_persistent_widget,
     set_persistent_value,
@@ -23,6 +27,11 @@ from pyscattviz.app.state import (
 from pyscattviz.browser import list_directory, run_browser_command
 from pyscattviz.data_sources import load_path_mappings, resolve_path
 from pyscattviz.filters import FilterSyntaxError, parse_filename_list
+from pyscattviz.org.layouts import product_homes
+
+#: How deep below the chosen folder reduction folders are looked for: a CMS
+#: proposal keeps them at experiments/<run>/[<folder>/]<det>/analysis.
+SEARCH_DEPTH = 6
 
 TAB_NAME = "File Selection"
 
@@ -179,14 +188,58 @@ if not root_input or not effective_path_available:
     st.info("Select an available local or mounted result folder to start.")
     st.stop()
 
+
+@st.cache_data(ttl=60, show_spinner="Looking for reduction folders below this folder …")
+def _homes_below(root: str) -> list:
+    """The reduction folders at or below *root*, newest first (names only)."""
+
+    homes = product_homes(root, depth=SEARCH_DEPTH)
+
+    def changed(home: Path) -> float:
+        try:
+            return (home / "cir_avg").stat().st_mtime
+        except OSError:
+            try:
+                return home.stat().st_mtime
+            except OSError:
+                return 0.0
+
+    return [str(h) for h in sorted(homes, key=changed, reverse=True)]
+
+
 normalized_root, available, _focused = discover_scattering_products(effective_root)
 if not available:
-    st.error(
-        "No reduction product folders were found here. Expected `cir_avg`, `q_image`, "
-        "`qphi`, `qc` or `stitched` (CMS), or `Cir_Avg`, `Stitch_Data`, `Stitch_Image`, "
-        "`Raw_Plot` or `Check_Stitch` (SMI)."
+    # A proposal or an experiment, rather than one reduction folder: find
+    # the reduction folders below it and let the user choose one.
+    homes = _homes_below(str(Path(effective_root).expanduser().resolve(strict=False)))
+    if not homes:
+        st.error(
+            f"No reduction product folders were found in this folder or up to "
+            f"{SEARCH_DEPTH} levels below it. Expected `cir_avg`, `q_image`, `qphi`, `qc` "
+            "or `stitched` (CMS), or `Cir_Avg`, `Stitch_Data`, `Stitch_Image`, `Raw_Plot` "
+            "or `Check_Stitch` (SMI)."
+        )
+        st.stop()
+    base = Path(effective_root).expanduser().resolve(strict=False)
+
+    def _below(home: str) -> str:
+        try:
+            return Path(home).relative_to(base).as_posix()
+        except ValueError:
+            return home
+
+    home_key = f"fs_home_{base}"
+    coerce_choice(st.session_state, home_key, homes, 0)
+    home = st.selectbox(
+        f"Reduction folder ({len(homes)} found below this folder)",
+        homes,
+        format_func=_below,
+        key=home_key,
+        help="The chosen folder holds no product folders itself — it is a proposal or an "
+        "experiment — so the reduction folders below it are listed, the one written to "
+        "last first. Point *Result folder* at one of them to skip this step.",
     )
-    st.stop()
+    normalized_root, available, _focused = discover_scattering_products(home)
 
 available_keys = [item["key"] for item in available]
 # Name the folder as it is on disk beside the product it holds: "q-image" means
@@ -196,6 +249,7 @@ _folder_names = {
     for item in available
     if str(item.get("folder_name", "")).casefold() != item["key"].casefold()
 }
+coerce_choices(st.session_state, "fs_products", available_keys)
 selected_products = st.multiselect(
     "Products to index",
     available_keys,
@@ -244,7 +298,14 @@ max_frames = st.number_input(
     key="fs_max_frames",
 )
 
-if st.button("Scan filenames", type="primary", disabled=not selected_products):
+# A new session remembers the folder and the filters but not the list they
+# gave (memory.py keeps no tables): read the names again, as Scan would.
+rescan = (
+    st.session_state.get("pyscattviz_selection_table") is None
+    and st.session_state.get("fs_scanned_root") == normalized_root
+    and bool(selected_products)
+)
+if st.button("Scan filenames", type="primary", disabled=not selected_products) or rescan:
     try:
         with st.spinner("Scanning names only …"):
             frame_table = index_frames(
@@ -261,6 +322,7 @@ if st.button("Scan filenames", type="primary", disabled=not selected_products):
         st.session_state["pyscattviz_selected_stems"] = tuple(frame_table["stem"].tolist())
         st.session_state["pyscattviz_selected_root"] = normalized_root
         st.session_state["pyscattviz_selected_products"] = tuple(selected_products)
+        st.session_state["fs_scanned_root"] = normalized_root
 
 frame_table = st.session_state.get("pyscattviz_selection_table")
 selected_root = st.session_state.get("pyscattviz_selected_root")
@@ -272,6 +334,47 @@ if frame_table is not None and selected_root == normalized_root:
             f"The match reached the {frame_table.attrs.get('max_frames'):,}-frame cap. "
             "Add a more specific filter or raise the cap."
         )
+    FRAMES_TAB, COMPARE_TAB = "Selected frames", "Compare samples"
+    view = remembered_tabs(
+        [FRAMES_TAB, COMPARE_TAB],
+        key="fs_view",
+        help="Compare samples: choose samples among the selected frames, then the "
+        "curves of each, on one plot.",
+    )
+    if view == COMPARE_TAB:
+        if "cir" not in frame_table or not frame_table["cir"].notna().any():
+            st.info(
+                "None of the selected frames has a circular average I(q) — index the "
+                "*Circular average* product to compare curves."
+            )
+        else:
+            home_path = Path(normalized_root)
+            det_folder = (
+                home_path.parent.name if home_path.name.lower() == "analysis" else home_path.name
+            )
+            compare_frames = samplecompare.frames_from_files(
+                frame_table["stem"].tolist(),
+                frame_table["cir"].tolist(),
+                folder=home_path.parent.parent.name if det_folder != home_path.name else "",
+                det_folder=det_folder,
+            )
+            picked = samplecompare.compare_samples(
+                compare_frames,
+                "fs_cmp",
+                scope=normalized_root,
+                title=det_folder,
+                logx=det_folder.lower().startswith("saxs"),
+            )
+            if picked is not None:
+                render_save_panel(
+                    TAB_NAME,
+                    f"compare_{Path(normalized_root).parent.name}",
+                    key="file_selection_compare_save",
+                    figure=picked["figure"],
+                    table=picked["curves"],
+                    caption="The overlay and its curves on one q axis.",
+                )
+        st.stop()
     display_columns = [
         "stem",
         "th",

@@ -10,6 +10,8 @@ import streamlit as st
 from pyscattviz.app.auth import require_password
 from pyscattviz.app.state import action_key, coerce_choice, keep_widget_state
 
+# Wide, as every page: opened directly (a reload) a page gets no layout from Home.
+st.set_page_config(page_title="Org In situ", page_icon="⏱️", layout="wide")
 keep_widget_state(st.session_state)
 require_password()
 
@@ -140,7 +142,7 @@ def draw(drawn: dict, tables: dict, arrays: dict) -> None:
             marker=values[i],
             height=show["height"] + 40,
         )
-        st.plotly_chart(drawn["Waterfall"], width="stretch", key="svorg_run_waterfall_chart")
+        st.plotly_chart(drawn["Waterfall"], key="svorg_run_waterfall_chart")
     with right:
         lines = [
             (f"first ({t[0]:g})", q, stack[0]),
@@ -160,9 +162,7 @@ def draw(drawn: dict, tables: dict, arrays: dict) -> None:
             title="I(q)",
             height=show["height"] + 40,
         )
-        st.plotly_chart(
-            drawn["First · this · last"], width="stretch", key="svorg_run_frame_iq_chart"
-        )
+        st.plotly_chart(drawn["First · this · last"], key="svorg_run_frame_iq_chart")
         tables["First · this · last"] = pd.DataFrame(
             {"q": q, **{name: iq for name, _, iq in lines}}
         )
@@ -173,7 +173,7 @@ def draw(drawn: dict, tables: dict, arrays: dict) -> None:
     }
     if any(np.isfinite(v).any() for v in readings.values()):
         drawn["Cell readings"] = figures.conditions_figure(t, readings, t_label, marker=t[i])
-        st.plotly_chart(drawn["Cell readings"], width="stretch", key="svorg_run_conditions_chart")
+        st.plotly_chart(drawn["Cell readings"], key="svorg_run_conditions_chart")
         tables["Cell readings"] = pd.DataFrame(
             {t_label: t, **readings, "stem": run["stem"].to_numpy()}
         )
@@ -203,7 +203,7 @@ def draw(drawn: dict, tables: dict, arrays: dict) -> None:
                 aspect=show["aspect"],
                 height=show["height"] + 100,
             )
-            st.plotly_chart(drawn["q-image"], width="stretch", key="svorg_run_qimg_chart")
+            st.plotly_chart(drawn["q-image"], key="svorg_run_qimg_chart")
             arrays["q-image"] = {"qimg": z, xlabel.split(" ")[0]: qx, "qz": qz}
 
     table = pd.DataFrame(stack.T, columns=[f"{v:g}" for v in values])
@@ -245,7 +245,7 @@ def draw(drawn: dict, tables: dict, arrays: dict) -> None:
         title=f"coloured by {v_label}",
         height=show["height"] + 60,
     )
-    st.plotly_chart(drawn["Frames along the run"], width="stretch", key="svorg_run_along_chart")
+    st.plotly_chart(drawn["Frames along the run"], key="svorg_run_along_chart")
     tables["Frames along the run"] = table.iloc[:, [0, *(1 + pick)]]
 
     st.subheader("A peak along the run")
@@ -272,7 +272,7 @@ def draw(drawn: dict, tables: dict, arrays: dict) -> None:
         marker=values[i],
         height=520,
     )
-    st.plotly_chart(drawn["Peak along the run"], width="stretch", key="svorg_run_peak_chart")
+    st.plotly_chart(drawn["Peak along the run"], key="svorg_run_peak_chart")
     found.insert(0, v_label, values)
     found.insert(1, "stem", run["stem"].to_numpy())
     tables["Peak along the run"] = found

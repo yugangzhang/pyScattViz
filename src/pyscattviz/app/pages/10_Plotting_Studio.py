@@ -17,6 +17,7 @@ import pyscattviz.plotting as pv
 from pyscattviz.app.auth import require_password
 from pyscattviz.app.components.saving import render_output_settings, render_save_panel
 from pyscattviz.app.components.scattering import load_qimg
+from pyscattviz.app.components.tabs import remembered_tabs
 from pyscattviz.app.state import action_key, coerce_choice, coerce_choices, keep_widget_state
 from pyscattviz.dataio import DataReadError
 from pyscattviz.studio import (
@@ -79,9 +80,12 @@ def _normalize(values: np.ndarray, method: str) -> np.ndarray:
     return result / scale if np.isfinite(scale) and scale > 0 else result
 
 
-tab_1d, tab_2d, tab_3d, tab_multi = st.tabs(["📈 1D", "🗺️ 2D", "⛰️ 3D", "▦ Multi-axes"])
+_tab = remembered_tabs(
+    ["📈 1D", "🗺️ 2D", "⛰️ 3D", "▦ Multi-axes"],
+    key="studio_tab",
+)
 
-with tab_1d:
+if _tab == "📈 1D":
     st.subheader("1D curves and overlays")
     st.caption(
         "Upload a numeric table or start with the demo. Choose one x column and "
@@ -161,7 +165,7 @@ with tab_1d:
     else:
         st.info("Choose at least one y column.")
 
-with tab_2d:
+if _tab == "🗺️ 2D":
     st.subheader("2D array and image viewer")
     st.caption(
         "View NPY/NPZ arrays, numeric tables, detector images, or a q-image saved "
@@ -269,7 +273,7 @@ with tab_2d:
     else:
         st.info("Pick a saved frame above; its npz is opened only then.")
 
-with tab_3d:
+if _tab == "⛰️ 3D":
     st.subheader("3D surfaces, wireframes, and contours")
     st.caption(
         "Render a two-dimensional intensity matrix as z(x, y). Interactive Plotly "
@@ -346,7 +350,7 @@ with tab_3d:
         arrays={"z": np.asarray(z_3d)},
     )
 
-with tab_multi:
+if _tab == "▦ Multi-axes":
     st.subheader("Multi-axes figure builder")
     st.caption(
         "Build grids, a main-plus-residual figure, or a named mosaic. Each panel "

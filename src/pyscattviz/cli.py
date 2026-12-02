@@ -152,6 +152,11 @@ def main() -> None:
         f"--server.port={args.port}",
         f"--server.address={args.address}",
         "--browser.gatherUsageStats=false",
+        # Every page re-asserts its widgets' values through st.session_state so
+        # they survive a page change (app/state.py); that is deliberate, so
+        # Streamlit's "default value but also set via the Session State API"
+        # warning would only be noise.
+        "--global.disableWidgetStateDuplicationWarning=true",
     ]
     environment = os.environ.copy()
     environment.setdefault("MPLBACKEND", "Agg")

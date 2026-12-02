@@ -8,7 +8,7 @@ import importlib.util
 import numpy as np
 import pandas as pd
 import pytest
-from org_experiment import make_experiment, make_transmission
+from org_experiment import make_experiment, make_flow, make_transmission
 
 from pyscattviz.org import cms
 
@@ -97,6 +97,36 @@ def test_parse_saxs_and_odd_names():
     assert (m["sample"], m["kind"], m["th"]) == ("AgBH_cali_5m_13.5kev", "static", 0.0)
     odd = cms.parse_frame("something.tiff")
     assert odd["sample"] == "something" and odd["th"] is None
+
+
+def test_parse_flow_frame():
+    m = cms.parse_frame(
+        "SY2_BW1_Cu3P_TCP_3_R0_T260.0_Tm258.3_p02_2026_11_28_14_05_11_10.00s_2588522_000000_saxs.tiff"
+    )
+    assert (m["sample"], m["kind"], m["T_C"], m["exposure_s"], m["scan"]) == (
+        "SY2_BW1_Cu3P_TCP_3_R0",
+        "insitu",
+        258.3,
+        10.0,
+        2588522,
+    )
+    # The spot only moves the beam along the capillary: it does not split the run.
+    assert m["pos"] is None and m["x"] is None and m["index"] is None
+    assert m["elapsed_s"] > cms.WALL_CLOCK_S  # the wall clock
+    # No fresh reading: the set point; neither: no T. A label after the reactor is the run's.
+    na = cms.parse_frame(
+        "SY2_b01_R1_Fe5_T200_TmNA_p00_2026_11_28_14_05_11_10.00s_1_000000_maxs.tiff"
+    )
+    assert (na["sample"], na["T_C"]) == ("SY2_b01_R1_Fe5", 200.0)
+    dry = cms.parse_frame("SY2_dryrun_R2_p01_2026_11_28_10_57_45_10.00s_2588459_000000_saxs.tiff")
+    assert (dry["sample"], dry["T_C"]) == ("SY2_dryrun_R2", None)
+
+
+def test_parse_static_frame_without_a_stage_position():
+    m = cms.parse_frame("AgBH_10.00s_2588453_000000_maxs.tiff")
+    assert (m["sample"], m["kind"], m["exposure_s"], m["scan"]) == ("AgBH", "static", 10.0, 2588453)
+    held = cms.parse_frame("SY2_BW1_Cu3P_TCP_3_253C_10.00s_2588674_000000_saxs.tiff")
+    assert (held["sample"], held["kind"]) == ("SY2_BW1_Cu3P_TCP_3_253C", "static")
 
 
 def test_product_stem():
@@ -314,3 +344,20 @@ def test_build_organizer_save_and_reopen(frames, experiment):
     # Relinking into it replaces, never duplicates.
     cms.build_organizer(frames, None, organizer=again)
     assert len(again.table(level="measurement", all_samples=True)) == len(cms.link_rows(frames))
+
+
+def test_flow_experiment_is_its_own_folder(tmp_path):
+    root = make_flow(tmp_path)
+    assert cms.experiment_folders(root) == [root]
+    frames = cms.index_experiment(root)
+    assert set(frames["folder"]) == {"SY_flow"} and frames["raw"].notna().all()
+    s = cms.sample_table(frames).set_index("sample")
+    assert list(s.index) == ["AgBH", "SY2_BW1_TCP_3_R0", "SY2_BW1_TCP_3_R2_Ni10"]
+    assert (s.loc["SY2_BW1_TCP_3_R0", "kind"], s.loc["SY2_BW1_TCP_3_R0", "frames"]) == ("insitu", 6)
+    assert s.loc["SY2_BW1_TCP_3_R0", "time_s"] == "0–60"
+    assert s.loc["SY2_BW1_TCP_3_R0", "T_C"] == "47.8–260"
+    run = cms.frames_of(frames, "SY_flow", "SY2_BW1_TCP_3_R0")
+    run = run[run["det"] == "saxs"]
+    t, label = cms.run_time(run)
+    assert label == "time (s)" and t.tolist() == [0.0, 15.0, 60.0]
+    assert cms.frame_label(run.iloc[0].to_dict()) == "11-28 13:30:09 · 47.8°C · scan 2588522"

@@ -30,7 +30,7 @@ The application runs locally on Windows, macOS, and Linux, listens on
 |---|---|
 | **Data Sources & Mounts** | Every free way to make the data visible, with the exact command generated for your platform |
 | **Data Selection** | Find folders or files with *must contain* / *may contain* / *must not contain* term lists; keep them in a dataset basket and save it under a name |
-| **File Selection** | Filter thousands of reduced filenames without opening a single array |
+| **File Selection** | Filter thousands of reduced filenames without opening a single array; point it at a whole proposal and choose among the reduction folders below; compare curves of several samples |
 | **GISAXS · GIWAXS · Transmission SAXS · Transmission WAXS** | Four independent explorers with their own q defaults, panels, and line cuts |
 | **Quick Plot** | Hand it any list of full paths and get 1D overlays, a stacked intensity map, or 2D images |
 | **Publication Plot** | Export-ready I(q) overlays with publication themes |
@@ -889,6 +889,7 @@ put on *Live*.
 | `cms` | A CMS experiment, `experiments/<name>/<folder>/<saxs\|waxs\|maxs…>/{raw,analysis}`, with the sample, spot (`pos`, x and y), angle and scan — and in situ the time, RH and T — read from the frame names |
 | `smi` | An SMI project's `Results/` (`giwaxs`, `gisaxs`, `tsaxs` … with `cir_avg`, `q_image`, `qphi`, `qc`), with the group (the name's first field, `QYu`), sample, angle, spot (x, y, z), energy, WAXS arc, distance and scan read from the frame names, and each reduced frame tied to the raw frames of `user_data/` it was made of |
 | `products` | Any folder with the reduction's product folders (`cir_avg`, `q_image`, `qphi`, `qc`, `stitched`; SMI's `Cir_Avg`, `Stitch_Data` …) at or below it; the names are read by a regular expression you give, e.g. `^(?P<sample>.+?)_(?P<T_C>\d+)C_th(?P<th>[\d.]+)` |
+| `files` | Folders holding the product files themselves, without their product folders — `Cir_Avg_<frame>.csv`, `qimg_<frame>.npz`, `qphi_<frame>.npz`, `qc_<frame>.png`, e.g. copied out of `analysis/` into `<project>/SAXSData/<group>/` and `<project>/WAXSData/<group>/`. A folder named after a detector on the way (`saxs`, `waxs`, `maxs`, `SAXSData`, `WAXS_Data` …) is the detector; the way without it is the folder, so one group's SAXS and WAXS frames are one folder. Names are read as CMS names (or by a regular expression, as for `products`) |
 
 Pick the folder — an experiment, or the proposal folder above it to choose one
 of its experiments — check the samples and frames it reads, and either **Build
@@ -896,7 +897,8 @@ the org** or **Look at it without keeping an org**. An org is a
 [pyDataOrg](https://github.com/yugangzhang/pyDataOrg) organiser saved as one
 JSON file: the samples, a measurement per sample, folder and detector, and the
 paths of their products. Kept beside the data — `<proposal>/Org/<name>.json`,
-the place offered by default for a proposal folder — it records those paths
+the place offered by default for an experiment or any other folder of a
+proposal (`…/<cycle>/pass-<n>/…`) — it records those paths
 relative to itself, so the same file opens from the beamline, an SSHFS or
 rclone mount, or a RaiDrive letter. Opened again, it links the frames written
 since. Notes, tags and a selection of samples made in pyDataOrg are kept, and
@@ -935,7 +937,7 @@ sidebar's **Save**) writes them into it.
 |---|---|
 | **Org Overview** | Raw, stitched and reduced frames per folder and detector, how long ago each last changed, the newest QC images, and every sample |
 | **Org Sample** | One sample: its q-image, q–φ map and I(q), every angle of a static sample, any frame of a run; hot pixels, the exclusion mask and line cuts, as on the explorers |
-| **Org Compare** | Samples at one angle overlaid or as a map, normalised in a q window if wanted; a peak's area, position and width for each, with CSVs |
+| **Org Compare** | *One curve per sample*: samples at one angle overlaid or as a map, normalised in a q window if wanted; a peak's area, position and width for each, with CSVs. *Pick curves per sample*: choose the samples, then any curves of each (or *n* evenly spaced), all on one plot |
 | **Org In-situ** | A run as a waterfall against time, RH or T; the cell's readings; any frame; a peak followed along the run |
 
 Sample, Compare and In-situ have the explorers' plot controls: log axes, colour
@@ -1121,6 +1123,23 @@ draw than the part you do not.
 A mask is a small JSON file in `~/.pyscattviz/masks/`, so the same exclusions
 reload next session and apply to a whole **batch export** rather than being
 re-drawn per frame — the batch panel names the mask it is applying.
+
+## Your settings are remembered
+
+Every choice you make — the folder, the sample, the curves picked, the tab you
+are on, a colour map, a q range — stays as it is when you go to another page
+and come back. It also survives the end of a session: a reload, a second
+browser tab, a laptop that slept, a dropped connection or a restarted server.
+The settings are written under the name you signed in with, in
+`~/.pyscattviz/memory/<name>.json` (`PYSCATTVIZ_CONFIG_DIR` moves it), and come
+back the first time you sign in again — the Org pages open the org or folder
+you had open, File Selection scans the folder you had scanned.
+
+Only settings are kept: text, numbers, on/off and lists of them — never a
+table, a figure or a password. A remembered choice that no longer exists (a
+folder gone, a sample of another experiment) is dropped and the page opens on
+its default instead. Delete the file to start afresh, or start the server with
+`PYSCATTVIZ_MEMORY=off` to remember nothing between sessions.
 
 ## The folders you use are remembered
 

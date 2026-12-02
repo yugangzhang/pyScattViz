@@ -20,6 +20,7 @@ import streamlit as st
 
 from pyscattviz.app.auth import require_password
 from pyscattviz.app.components.datasource import ensure_remembered_folders, remember_folder
+from pyscattviz.app.components.tabs import remembered_tabs
 from pyscattviz.app.state import (
     keep_widget_state,
     prepare_persistent_widget,
@@ -142,14 +143,15 @@ else:
     st.markdown("**Remote folder to mount or copy**")
     st.code(remote_root, language=None)
 
-mount_tab, folders_tab, help_tab = st.tabs(
-    ["Set up access", "Mounted / local folders", "Which method should I use?"]
+_tab = remembered_tabs(
+    ["Set up access", "Mounted / local folders", "Which method should I use?"],
+    key="ds_tab",
 )
 
 # ---------------------------------------------------------------------------
 # Set up access
 # ---------------------------------------------------------------------------
-with mount_tab:
+if _tab == "Set up access":
     st.info(
         "BNL password and Duo prompts require an interactive terminal or a desktop "
         "SFTP client. pyScattViz does not request, receive, or store those "
@@ -512,7 +514,7 @@ which is exactly what pyScattViz needs. Copy that path into the box below.
 # ---------------------------------------------------------------------------
 # Mounted / local folders
 # ---------------------------------------------------------------------------
-with folders_tab:
+if _tab == "Mounted / local folders":
     st.markdown(
         "Register any existing local disk, network share, or mounted SFTP folder. "
         "Enter one path per line."
@@ -583,7 +585,7 @@ with folders_tab:
 # ---------------------------------------------------------------------------
 # Guidance
 # ---------------------------------------------------------------------------
-with help_tab:
+if _tab == "Which method should I use?":
     st.markdown(
         """
 ### Mount, or copy?

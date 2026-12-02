@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
-from conftest import choose_files, open_frame
+from conftest import choose_files, open_frame, open_tab
 from streamlit.testing.v1 import AppTest
 
 APP_DIR = Path(__file__).parents[1] / "src" / "pyscattviz" / "app"
@@ -175,5 +175,7 @@ def test_changing_the_root_in_one_panel_updates_the_sidebar_box(giwaxs, output_r
         item for item in app.text_input if item.key == "pyscattviz_output_root_widget"
     )
     assert sidebar_box.value == str(target)
+    # Another tab's save panel shows the new root too.
+    open_tab(app, "qp_tab", "📋 File list")
     other_panel = next(item for item in app.text_input if item.key == "quickplot_list_save_root")
     assert other_panel.value == str(target)

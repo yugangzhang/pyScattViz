@@ -40,6 +40,9 @@ def isolated_settings(tmp_path_factory, monkeypatch):
     )
     # Who is on a page goes to an empty folder, never to the GUI hub's.
     monkeypatch.setenv("GUIHUB_PRESENCE", str(tmp_path_factory.mktemp("presence")))
+    # Each AppTest is a fresh session: nothing remembered from the one before
+    # (test_memory.py turns the memory on where it is under test).
+    monkeypatch.setenv("PYSCATTVIZ_MEMORY", "off")
     for name in _USER_ENV:
         monkeypatch.delenv(name, raising=False)
 
@@ -83,3 +86,14 @@ def choose_file(app, key: str, index: int = 0):
     value = picker.options[index]
     picker.set_value(value).run()
     return value
+
+
+def open_tab(app, key: str, label: str, run: bool = True):
+    """Open the tab *label* of a page's tab row (``remembered_tabs``), as a
+    click does — only the open tab's panels are drawn — and rerun."""
+
+    try:
+        app.button_group(key=key).set_value([label])
+    except KeyError:  # not drawn yet: as if it had been opened last time
+        app.session_state[key] = [label]
+    return app.run() if run else app

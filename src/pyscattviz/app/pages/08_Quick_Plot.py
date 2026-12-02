@@ -39,6 +39,7 @@ from pyscattviz.app.components.files import (
 )
 from pyscattviz.app.components.saving import render_output_settings, render_save_panel
 from pyscattviz.app.components.scattering import CMAPS, color_limits, downsample, log_scale
+from pyscattviz.app.components.tabs import remembered_tabs
 from pyscattviz.app.state import coerce_choice, coerce_choices, keep_widget_state
 from pyscattviz.codegen import curve_overlay_code, image_code, stack_code
 from pyscattviz.data_sources import load_path_mappings
@@ -155,8 +156,9 @@ st.success(
     f"{len(image_files):,} image."
 )
 
-tab_1d, tab_stack, tab_2d, tab_list = st.tabs(
-    ["📈 1D curves", "🌊 Stacked map", "🗺️ 2D images", "📋 File list"]
+_tab = remembered_tabs(
+    ["📈 1D curves", "🌊 Stacked map", "🗺️ 2D images", "📋 File list"],
+    key="qp_tab",
 )
 
 # ---------------------------------------------------------------------------
@@ -222,7 +224,7 @@ def _normalize(values, method, x_values, reference):
     return result / scale if np.isfinite(scale) and scale > 0 else result
 
 
-with tab_1d:
+if _tab == "📈 1D curves":
     if not one_d_candidates:
         st.info("No table or array files in this selection.")
     else:
@@ -483,7 +485,7 @@ with tab_1d:
 # ---------------------------------------------------------------------------
 # Stacked intensity map
 # ---------------------------------------------------------------------------
-with tab_stack:
+if _tab == "🌊 Stacked map":
     st.caption(
         "Interpolate every selected curve onto one x grid and show the set as an "
         "intensity map or a waterfall. This is how an in-situ or angle series is "
@@ -661,7 +663,7 @@ with tab_stack:
 # ---------------------------------------------------------------------------
 # 2D images and arrays
 # ---------------------------------------------------------------------------
-with tab_2d:
+if _tab == "🗺️ 2D images":
     two_d_candidates = image_files + array_files
     if not two_d_candidates:
         st.info("No image or array files in this selection.")
@@ -790,7 +792,7 @@ with tab_2d:
 # ---------------------------------------------------------------------------
 # File list
 # ---------------------------------------------------------------------------
-with tab_list:
+if _tab == "📋 File list":
     listing = pd.DataFrame(
         [
             {

@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-from conftest import choose_files, open_frame
+from conftest import choose_files, open_frame, open_tab
 from streamlit.testing.v1 import AppTest
 
 PAGES_DIR = Path(__file__).parents[1] / "src" / "pyscattviz" / "app" / "pages"
@@ -88,6 +88,7 @@ def test_register_then_select_then_plot_then_save(proposal, output_root):
     ).click().run()
     basket = selection.session_state["pyscattviz_dataset_paths"]
     assert basket == [rows[0]["path"]]
+    open_tab(selection, "dsel_tab", "🧺 Dataset basket")
 
     next(item for item in selection.text_input if item.label == "Collection name").set_value(
         "Kim giwaxs"
@@ -118,7 +119,8 @@ def test_register_then_select_then_plot_then_save(proposal, output_root):
     assert len(written) == 1
 
     # 6. A new session reopens the saved collection without retyping anything.
-    reopened = AppTest.from_file(str(PAGES_DIR / "02_Data_Selection.py"), default_timeout=120).run()
+    reopened = AppTest.from_file(str(PAGES_DIR / "02_Data_Selection.py"), default_timeout=120)
+    open_tab(reopened, "dsel_tab", "💾 Saved collections")
     next(item for item in reopened.button if item.label == "Replace basket").click().run()
     assert reopened.session_state["pyscattviz_dataset_paths"] == basket
 

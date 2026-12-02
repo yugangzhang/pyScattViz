@@ -24,9 +24,11 @@ folder can be looked at without one.
 
 from __future__ import annotations
 
+import functools
 import importlib.util
 import json
 import os
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, List, Optional
@@ -74,12 +76,18 @@ def orgs_dir() -> Path:
 # ---------------------------------------------------------------------------
 
 
+#: A proposal's folder, ``…/<cycle>/pass-<number>``.
+_PROPOSAL_RE = re.compile(r"^pass-\d+$")
+
+
 def _experiment_parts(root) -> Optional[tuple]:
     """``(cycle, proposal, name, home)`` of a CMS experiment,
-    ``…/<cycle>/<proposal>/experiments/<name>``, or of a folder of an SMI
+    ``…/<cycle>/<proposal>/experiments/<name>``, of a folder of an SMI
     project, ``…/<cycle>/<proposal>/projects/<project>[/Results[/<sub>…]]``
-    (named ``<project>[_<sub>…]``); *home* is the folder its ``Org/`` goes
-    in — the proposal's, the project's."""
+    (named ``<project>[_<sub>…]``), or of any other folder of a proposal,
+    ``…/<cycle>/pass-<n>[/Results][/<sub>…]`` (named ``<sub>_…``; the
+    proposal itself has no name, ``""``); *home* is the folder its ``Org/``
+    goes in — the proposal's, the project's."""
     root = Path(root)
     parts = root.parts
     if len(parts) >= 4 and parts[-2] == "experiments":
@@ -90,16 +98,22 @@ def _experiment_parts(root) -> Optional[tuple]:
         home = root.parents[len(below) - 1] if below else root
         below = below[1:] if below[:1] == ("Results",) else below
         return cycle, proposal, "_".join([project, *below]), home
+    for i in range(len(parts) - 1, 0, -1):
+        if _PROPOSAL_RE.match(parts[i]) and smi._CYCLE_RE.match(parts[i - 1]):
+            below = parts[i + 1 :]
+            below = below[1:] if below[:1] == ("Results",) else below
+            return parts[i - 1], parts[i], "_".join(below), Path(*parts[: i + 1])
     return None
 
 
 def title(root) -> str:
     """``run · 2026-3 · pass-123456`` for an experiment of a proposal (or an
-    SMI project); the folder's name for anything else."""
+    SMI project, or any folder of a proposal); ``pass-123456 · 2026-3`` for
+    the proposal itself; the folder's name for anything else."""
     found = _experiment_parts(root)
     if found:
         cycle, proposal, name, _ = found
-        return f"{name} · {cycle} · {proposal}"
+        return f"{name} · {cycle} · {proposal}" if name else f"{proposal} · {cycle}"
     return Path(root).name
 
 
@@ -108,7 +122,7 @@ def tag(root) -> str:
     found = _experiment_parts(root)
     if found:
         cycle, proposal, name, _ = found
-        return f"{cycle}_{proposal}_{name}"
+        return "_".join(p for p in (cycle, proposal, name) if p)
     return Path(root).name or "org"
 
 
@@ -128,11 +142,12 @@ def experiments_in(folder) -> List[Path]:
 def suggest_store(root) -> Path:
     """Where an org of *root* is kept by default, beside the data:
     ``<proposal>/Org/<name>.json`` for an experiment of a proposal,
-    ``<proposal>/projects/<project>/Org/<name>.json`` for an SMI project;
+    ``<proposal>/projects/<project>/Org/<name>.json`` for an SMI project,
+    ``<proposal>/Org/<sub>_….json`` for any other folder of a proposal;
     else in :func:`orgs_dir`."""
     found = _experiment_parts(root)
     if found:
-        return found[3] / ORG_FOLDER / f"{found[2]}.json"
+        return found[3] / ORG_FOLDER / f"{found[2] or found[1]}.json"
     return orgs_dir() / f"{tag(root)}.json"
 
 
@@ -398,6 +413,38 @@ def orgs_in(folder) -> List[Path]:
         return []
 
 
+@functools.lru_cache(maxsize=64)
+def _summary(path: str, mtime_ns: int) -> Optional[dict]:
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    project = data.get("project") if isinstance(data, dict) else None
+    if not isinstance(project, dict):
+        return None
+    found = ((project.get("extensions") or {}).get(SOURCE_KEY) or {}).get("source")
+    if not found:
+        return None
+    source = Source.from_dict(found)
+    root = source.path(Path(path).parent)
+    if not root.is_dir():
+        root = _translate(str(root)) or root
+    return {"name": project.get("name") or title(root), "source": source, "root": root}
+
+
+def summary(path) -> Optional[dict]:
+    """``{"name", "source", "root"}`` of the org kept at *path*, read from
+    its file alone — no pyDataOrg, nothing linked — or None for a file that
+    is not an org pyScattViz made. Enough to read another org's frames
+    beside the open one (:func:`frames_of`)."""
+    path = Path(path)
+    try:
+        stamp = path.stat().st_mtime_ns
+    except OSError:
+        return None
+    return _summary(str(path.resolve()), stamp)
+
+
 __all__ = [
     "SOURCE_KEY",
     "ORGS_ENV",
@@ -425,4 +472,5 @@ __all__ = [
     "remember",
     "is_org_file",
     "orgs_in",
+    "summary",
 ]

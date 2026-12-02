@@ -15,6 +15,9 @@ when no password is set), and the sidebar of every page lists who else is on
 this server, "👥 On now", with a Sign out button (:mod:`.gui_presence`, the
 convention every GUI behind the GUI hub follows). A sign-in survives a page
 reload through a cookie tied to the password.
+
+Once signed in, your settings follow you from one session to the next: they
+are remembered under your name (:mod:`.memory`).
 """
 
 from __future__ import annotations
@@ -25,7 +28,9 @@ import re
 import sys
 from pathlib import Path
 
-from pyscattviz.app import gui_presence
+import streamlit as st
+
+from pyscattviz.app import gui_presence, memory
 from pyscattviz.app.state import register_widget_suffix
 
 PASSWORD_ENV = "PYSCATTVIZ_PASSWORD"
@@ -64,7 +69,12 @@ def require_password(page: str = "") -> None:
     in the list of who is on; by default the calling page's.
     """
 
+    # A remembered value no longer among a picker's options is dropped, not fatal.
+    memory.guard_widgets()
     gui_presence.signin(APP, configured_password(), title="🔒 pyScattViz")
+    # Your settings from your last session come back on the first page you open,
+    # and are written down whenever one changes (memory.py).
+    memory.remember_session(st.session_state, gui_presence.me())
     if not page:
         page = page_title(sys._getframe(1).f_globals.get("__file__") or "Home")
     gui_presence.who_is_on(APP, page=page)

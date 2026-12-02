@@ -16,6 +16,8 @@ import streamlit as st
 from pyscattviz.app.auth import require_password
 from pyscattviz.app.state import action_key, keep_widget_state
 
+# Wide, as every page: opened directly (a reload) a page gets no layout from Home.
+st.set_page_config(page_title="Ask AI", page_icon="💬", layout="wide")
 keep_widget_state(st.session_state)
 require_password()
 

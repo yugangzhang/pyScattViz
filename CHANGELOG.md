@@ -2,6 +2,46 @@
 
 ## Unreleased
 
+- **Org reads folders of copied product files** (layout `files`, *Product
+  files*). `Cir_Avg_<frame>.csv` (and `qimg_`, `qphi_`, `qc_` files) sitting
+  right in a folder — copied out of `analysis/` into
+  `<project>/SAXSData/<group>/` and `WAXSData/<group>/`, say — were read by no
+  layout ("No layout recognises this folder by itself"). A folder named after
+  a detector (`SAXSData`, `saxs` …) is the detector, the way without it the
+  folder, so a group's SAXS and WAXS frames pair up; names are read as CMS
+  names, flow runs included. Any folder of a proposal now keeps its org in
+  `<proposal>/Org/` by default, not only an experiment.
+- **File Selection opens a whole proposal.** Pointed at a proposal or an
+  experiment (`…/pass-316987`) rather than at one `…/analysis` folder, it
+  stopped with "No reduction product folders were found here". It now lists
+  the reduction folders up to six levels below it (never in Bluesky's
+  `assets/`), the one written to last first. Its new **Compare samples** tab
+  works on the frames scanned: choose samples, then any curves of each.
+- **Org Compare: Pick curves per sample.** A second tab beside *One curve per
+  sample*: choose the samples, then any of each one's I(q) curves — or *n*
+  evenly spaced ones, first and last included — and see them all on one plot,
+  coloured by curve or by sample, with a CSV and the save panel. An in-situ
+  frame is labelled by its time since the run started.
+- **Org Compare opens on one sample**, the one measured last, instead of the
+  first twelve.
+- **Settings are remembered — across pages and across sessions.** Tabs now
+  remember which one is open (`components/tabs.py`; `st.tabs` reopened on the
+  first tab after every page change) on Quick Plot, Data Selection, Data
+  Sources, Plotting Studio, Org, Org Compare and File Selection; only the open
+  tab is drawn. Every setting is also written per person to
+  `<config dir>/memory/<name>.json` and read back when they sign in to a new
+  session (`app/memory.py`); the Org pages reopen the org or folder that was
+  open, File Selection re-scans the folder it had scanned. A remembered value
+  that is no longer one of a picker's options is dropped (a number outside its
+  box's range is clamped) instead of failing the page. `PYSCATTVIZ_MEMORY=off`
+  turns the memory off.
+- **A CMS frame's scan id is read from a product's stem too.** `Cir_Avg_<name>.tiff.csv`
+  gives the stem without `.tiff`, and the scan id and detector were read only
+  from a name ending in `.tiff`: File Selection and the `products` layout had
+  no scan ids, so "newest" meant nothing.
+- **No more Plotly deprecation box** above the Org pages' figures on
+  Streamlit 1.50 (`width="stretch"` passed to `st.plotly_chart`), and the Org
+  and Ask AI pages are wide when opened directly (a reload).
 - **Signing in says who you are, and the sidebar shows who else is on.** The
   sign-in asks for your name and the password (your name only when the server
   has no password). Every page's sidebar lists the people on this server,
@@ -9,6 +49,18 @@
   keeps the sign-in (a cookie tied to the password, so a new password signs
   everyone out). The list is also written to `$GUIHUB_PRESENCE/<port>.json`
   for a GUI hub (`app/gui_presence.py`, a copy of the hub's module).
+- **A CMS flow (sequential-growth) experiment is read as one.** Its detector
+  folders sit right in the experiment (`experiments/<run>/{saxs,maxs}`, no
+  `1_…` folder), so the `cms` layout did not recognise it and `products`
+  read every frame as a sample of its own, with no raw frames or scans.
+  Such an experiment is now its own one folder. A frame named by
+  CMS_SeqGrowth — `<batch>_R<k>[_label][_T<set>][_Tm<T>|_TmNA]_p<nn>_<YYYY_MM_DD_HH_MM_SS>_…`
+  — is an in-situ frame of the run `<batch>_R<k>[_label]` (one per reactor):
+  its time is the wall clock in the name (the run's axis starts at its first
+  frame; a picker shows the clock), its T the measured one, else the set
+  point. The spot `_p<nn>` does not split the run. A static frame without a
+  stage position (`AgBH_10.00s_<scan>_000000_saxs`) is now the sample `AgBH`,
+  not the whole name.
 - **XEUSS2 / XENOCS EDF and DAT files open directly.** Quick Plot discovers
   paired detector images and curves in an ordinary folder. EDF decoding uses
   FabIO, preserves stored pixel values and orientation, and reports incomplete
