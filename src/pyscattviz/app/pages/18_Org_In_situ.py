@@ -34,7 +34,9 @@ if runs.empty:
     st.stop()
 
 a, b, c = st.columns([1, 2, 1])
-folder = controls.pick_folder(runs, "svorg_run", container=a)
+folder = controls.pick_folder(runs, "svorg_run", container=a, filter=True)
+if folder is None:
+    st.stop()
 series = controls.pick_sample(runs, folder, "svorg_run", label="Run", container=b)
 if series is None:
     st.stop()

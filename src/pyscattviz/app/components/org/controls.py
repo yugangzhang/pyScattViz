@@ -37,12 +37,33 @@ def folders(frames: pd.DataFrame, kind: Optional[str] = None) -> List[str]:
 
 
 def pick_folder(
-    frames: pd.DataFrame, key: str, *, kind: Optional[str] = None, container=st
+    frames: pd.DataFrame,
+    key: str,
+    *,
+    kind: Optional[str] = None,
+    container=st,
+    filter: bool = False,
 ) -> Optional[str]:
+    """A folder of *frames*; it opens on the one measured last. With
+    *filter*, a "Folder name contains" box (e.g. ``D1``) above it keeps only
+    the folders whose name has that text (any case) in the list."""
     names = folders(frames, kind)
+    part = frames if kind is None else frames[frames["kind"] == kind]
+    if filter:
+        text = (
+            container.text_input(
+                "Folder name contains", key=f"{key}_folder_filter", placeholder="e.g. D1"
+            )
+            .strip()
+            .lower()
+        )
+        if text:
+            names = [n for n in names if text in str(n).lower()]
+            if not names:
+                container.warning(f"No folder name contains “{text}”.")
+            part = part[part["folder"].isin(names)]
     if not names:
         return None
-    part = frames if kind is None else frames[frames["kind"] == kind]
     last = part.sort_values("scan")["folder"]
     newest = names.index(last.iloc[-1]) if len(last) else 0
     coerce_choice(st.session_state, f"{key}_folder", names, newest)
